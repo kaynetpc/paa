@@ -1,0 +1,294 @@
+use serde::{Deserialize, Serialize};
+
+use crate::error::AppError;
+
+use super::{Database, db_err, now};
+
+const SHORTCUT_DEFAULT: &str = "Ctrl+Shift+Space";
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Appearance {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    pub setup_complete: bool,
+    pub appearance: Appearance,
+    pub shortcut: String,
+    pub bubble_x: Option<f64>,
+    pub bubble_y: Option<f64>,
+    pub panel_width: Option<f64>,
+    pub panel_height: Option<f64>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            setup_complete: false,
+            appearance: Appearance::System,
+            shortcut: SHORTCUT_DEFAULT.to_string(),
+            bubble_x: None,
+            bubble_y: None,
+            panel_width: None,
+            panel_height: None,
+        }
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SettingsPatch {
+    pub setup_complete: Option<bool>,
+    pub appearance: Option<Appearance>,
+    pub shortcut: Option<String>,
+    pub bubble_x: Option<f64>,
+    pub bubble_y: Option<f64>,
+    pub panel_width: Option<f64>,
+    pub panel_height: Option<f64>,
+}
+
+impl Database {
+    pub fn settings(&self) -> Result<Settings, AppError> {
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare("SELECT key, value FROM settings")
+            .map_err(db_err)?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(db_err)?;
+        let mut settings = Settings::default();
+        for row in rows {
+            let (key, value) = row.map_err(db_err)?;
+            apply_known(&mut settings, &key, &value);
+        }
+        Ok(settings)
+    }
+
+    pub fn update_settings(&self, patch: &SettingsPatch) -> Result<Settings, AppError> {
+        if let Some(shortcut) = &patch.shortcut {
+            validate_shortcut(shortcut)?;
+        }
+        if let Some(value) = patch.bubble_x {
+            validate_coord(value)?;
+        }
+        if let Some(value) = patch.bubble_y {
+            validate_coord(value)?;
+        }
+        if let Some(value) = patch.panel_width {
+            validate_panel(value)?;
+        }
+        if let Some(value) = patch.panel_height {
+            validate_panel(value)?;
+        }
+        {
+            let conn = self.lock()?;
+            let tx = conn.unchecked_transaction().map_err(db_err)?;
+            if let Some(value) = patch.setup_complete {
+                set_key(&tx, "setup_complete", if value { "true" } else { "false" })?;
+            }
+            if let Some(value) = patch.appearance {
+                set_key(&tx, "appearance", appearance_name(value))?;
+            }
+            if let Some(value) = &patch.shortcut {
+                set_key(&tx, "shortcut", value.trim())?;
+            }
+            if let Some(value) = patch.bubble_x {
+                set_key(&tx, "bubble_x", &value.to_string())?;
+            }
+            if let Some(value) = patch.bubble_y {
+                set_key(&tx, "bubble_y", &value.to_string())?;
+            }
+            if let Some(value) = patch.panel_width {
+                set_key(&tx, "panel_width", &value.to_string())?;
+            }
+            if let Some(value) = patch.panel_height {
+                set_key(&tx, "panel_height", &value.to_string())?;
+            }
+            tx.commit().map_err(db_err)?;
+        }
+        self.settings()
+    }
+
+    pub fn set_bubble_position(&self, x: f64, y: f64) -> Result<(), AppError> {
+        validate_coord(x)?;
+        validate_coord(y)?;
+        let conn = self.lock()?;
+        let tx = conn.unchecked_transaction().map_err(db_err)?;
+        set_key(&tx, "bubble_x", &x.to_string())?;
+        set_key(&tx, "bubble_y", &y.to_string())?;
+        tx.commit().map_err(db_err)?;
+        Ok(())
+    }
+
+    pub fn set_panel_size(&self, width: f64, height: f64) -> Result<(), AppError> {
+        validate_panel(width)?;
+        validate_panel(height)?;
+        let conn = self.lock()?;
+        let tx = conn.unchecked_transaction().map_err(db_err)?;
+        set_key(&tx, "panel_width", &width.to_string())?;
+        set_key(&tx, "panel_height", &height.to_string())?;
+        tx.commit().map_err(db_err)?;
+        Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_raw(&self, key: &str, value: &str) -> Result<(), AppError> {
+        let conn = self.lock()?;
+        set_key(&conn, key, value)
+    }
+}
+
+fn apply_known(settings: &mut Settings, key: &str, value: &str) {
+    match key {
+        "setup_complete" => {
+            if let Some(value) = parse_bool(value) {
+                settings.setup_complete = value;
+            }
+        }
+        "appearance" => {
+            if let Some(value) = parse_appearance(value) {
+                settings.appearance = value;
+            }
+        }
+        "shortcut" => {
+            if !value.trim().is_empty() {
+                settings.shortcut = value.to_string();
+            }
+        }
+        "bubble_x" => settings.bubble_x = parse_coord(value),
+        "bubble_y" => settings.bubble_y = parse_coord(value),
+        "panel_width" => settings.panel_width = parse_panel(value),
+        "panel_height" => settings.panel_height = parse_panel(value),
+        _ => {}
+    }
+}
+
+fn set_key(conn: &rusqlite::Connection, key: &str, value: &str) -> Result<(), AppError> {
+    conn.execute(
+        "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+        rusqlite::params![key, value, now()],
+    )
+    .map_err(db_err)?;
+    Ok(())
+}
+
+fn parse_bool(value: &str) -> Option<bool> {
+    match value {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
+}
+
+fn parse_appearance(value: &str) -> Option<Appearance> {
+    match value {
+        "system" => Some(Appearance::System),
+        "light" => Some(Appearance::Light),
+        "dark" => Some(Appearance::Dark),
+        _ => None,
+    }
+}
+
+fn appearance_name(value: Appearance) -> &'static str {
+    match value {
+        Appearance::System => "system",
+        Appearance::Light => "light",
+        Appearance::Dark => "dark",
+    }
+}
+
+fn parse_coord(value: &str) -> Option<f64> {
+    let value: f64 = value.parse().ok()?;
+    value.is_finite().then_some(value)
+}
+
+fn parse_panel(value: &str) -> Option<f64> {
+    let value = parse_coord(value)?;
+    (200.0..=4000.0).contains(&value).then_some(value)
+}
+
+fn validate_coord(value: f64) -> Result<(), AppError> {
+    if value.is_finite() {
+        Ok(())
+    } else {
+        Err(AppError::InvalidConfig)
+    }
+}
+
+fn validate_panel(value: f64) -> Result<(), AppError> {
+    if parse_panel(&value.to_string()).is_some() {
+        Ok(())
+    } else {
+        Err(AppError::InvalidConfig)
+    }
+}
+
+fn validate_shortcut(value: &str) -> Result<(), AppError> {
+    let value = value.trim();
+    if value.is_empty() || value.chars().count() > 64 {
+        Err(AppError::InvalidConfig)
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Appearance, SettingsPatch};
+    use crate::db::TempDb;
+
+    #[test]
+    fn unknown_keys_are_ignored_and_known_values_round_trip() {
+        let mut temp = TempDb::open();
+        temp.db().set_raw("future_flag", "1").unwrap();
+        temp.db().set_raw("appearance", "neon").unwrap();
+        let settings = temp.db().settings().unwrap();
+        assert!(!settings.setup_complete);
+        assert_eq!(settings.appearance, Appearance::System);
+
+        let updated = temp
+            .db()
+            .update_settings(&SettingsPatch {
+                setup_complete: Some(true),
+                appearance: Some(Appearance::Dark),
+                shortcut: Some("Ctrl+Alt+P".to_string()),
+                bubble_x: Some(12.5),
+                bubble_y: Some(40.0),
+                panel_width: Some(400.0),
+                panel_height: Some(600.0),
+            })
+            .unwrap();
+        assert!(updated.setup_complete);
+        assert_eq!(updated.appearance, Appearance::Dark);
+        assert_eq!(updated.shortcut, "Ctrl+Alt+P");
+        assert_eq!(updated.bubble_x, Some(12.5));
+        assert_eq!(updated.panel_height, Some(600.0));
+
+        temp.reopen();
+        assert_eq!(temp.db().settings().unwrap(), updated);
+    }
+
+    #[test]
+    fn invalid_settings_are_rejected() {
+        let temp = TempDb::open();
+        let error = temp
+            .db()
+            .update_settings(&SettingsPatch {
+                shortcut: Some("   ".to_string()),
+                ..SettingsPatch::default()
+            })
+            .unwrap_err();
+        assert_eq!(error, crate::error::AppError::InvalidConfig);
+        let error = temp.db().set_panel_size(10.0, 560.0).unwrap_err();
+        assert_eq!(error, crate::error::AppError::InvalidConfig);
+    }
+}

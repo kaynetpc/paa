@@ -1,5 +1,6 @@
+use tauri::AppHandle;
 use tauri::plugin::TauriPlugin;
-use tauri_plugin_global_shortcut::{ShortcutEvent, ShortcutState};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutEvent, ShortcutState};
 
 use super::summon;
 
@@ -15,4 +16,24 @@ pub fn plugin() -> TauriPlugin<tauri::Wry> {
             }
         })
         .build()
+}
+
+pub fn apply_saved(app: &AppHandle, shortcut: &str) {
+    if shortcut.eq_ignore_ascii_case(DEFAULT_SHORTCUT) {
+        return;
+    }
+    let shortcuts = app.global_shortcut();
+    if shortcuts.register(shortcut).is_ok() {
+        let _ = shortcuts.unregister(DEFAULT_SHORTCUT);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DEFAULT_SHORTCUT;
+
+    #[test]
+    fn stored_default_matches_the_registered_shortcut() {
+        assert_eq!(crate::db::Settings::default().shortcut, DEFAULT_SHORTCUT);
+    }
 }

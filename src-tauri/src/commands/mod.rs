@@ -1,4 +1,6 @@
 mod app;
+mod conversations;
+mod settings;
 mod shell;
 
 use tauri::ipc::Invoke;
@@ -8,6 +10,14 @@ use tauri::ipc::Invoke;
 pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         app::app_status,
+        settings::settings_get,
+        settings::settings_update,
+        conversations::conversation_create,
+        conversations::conversation_list,
+        conversations::conversation_get,
+        conversations::conversation_delete,
+        conversations::conversation_rename,
+        conversations::message_list,
         shell::shell_open_panel,
         shell::shell_hide_panel,
         shell::shell_quit

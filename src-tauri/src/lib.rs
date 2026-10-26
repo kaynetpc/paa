@@ -1,4 +1,5 @@
 mod commands;
+mod db;
 mod error;
 mod windows;
 
@@ -10,9 +11,11 @@ pub fn run() {
         }))
         .plugin(windows::shortcut_plugin())
         .manage(windows::ShellMemory::default())
+        .manage(db::DbGate::pending())
         .invoke_handler(commands::handler())
         .setup(|app| {
             windows::start(app.handle())?;
+            db::start(app.handle().clone());
             Ok(())
         })
         .run(tauri::generate_context!())

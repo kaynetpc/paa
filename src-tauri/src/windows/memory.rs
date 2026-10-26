@@ -7,9 +7,10 @@ pub struct Point {
     pub y: f64,
 }
 
-/// Process-local shell geometry. Phase 2 replaces this with settings.
+/// Live shell geometry. Bubble position and panel size are also stored in settings.
 pub struct ShellMemory {
     bubble: Mutex<Point>,
+    panel_size: Mutex<Option<(f64, f64)>>,
     panel_gate: Mutex<()>,
     quitting: AtomicBool,
 }
@@ -18,6 +19,7 @@ impl Default for ShellMemory {
     fn default() -> Self {
         Self {
             bubble: Mutex::new(Point { x: 0.0, y: 0.0 }),
+            panel_size: Mutex::new(None),
             panel_gate: Mutex::new(()),
             quitting: AtomicBool::new(false),
         }
@@ -31,6 +33,16 @@ impl ShellMemory {
 
     pub fn set_bubble(&self, point: Point) {
         *self.bubble.lock().expect("bubble position") = point;
+    }
+
+    pub fn remember_panel_size(&self, width: f64, height: f64) -> bool {
+        let next = (width.round(), height.round());
+        let mut slot = self.panel_size.lock().expect("panel size");
+        if *slot == Some(next) {
+            return false;
+        }
+        *slot = Some(next);
+        true
     }
 
     pub fn lock_panel_creation(&self) -> std::sync::MutexGuard<'_, ()> {

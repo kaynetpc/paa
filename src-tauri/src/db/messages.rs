@@ -1,0 +1,230 @@
+use rusqlite::Connection;
+use serde::Serialize;
+
+use crate::error::AppError;
+
+use super::conversations::{cursor_parts, page_from, page_limit};
+#[cfg(test)]
+use super::new_id;
+use super::{Database, Page, db_err, now};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Message {
+    pub id: String,
+    pub conversation_id: String,
+    pub role: String,
+    pub content: String,
+    pub status: String,
+    pub error_code: Option<String>,
+    pub prompt_tokens: Option<i64>,
+    pub completion_tokens: Option<i64>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+impl Database {
+    pub fn list_messages(
+        &self,
+        conversation_id: &str,
+        cursor: Option<&str>,
+        limit: Option<u32>,
+    ) -> Result<Page<Message>, AppError> {
+        if conversation_id.trim().is_empty() {
+            return Err(AppError::InvalidConfig);
+        }
+        let limit = page_limit(limit)?;
+        let (stamp, id) = cursor_parts(cursor)?;
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, conversation_id, role, content, status, error_code,
+                        prompt_tokens, completion_tokens, created_at, updated_at
+                 FROM messages
+                 WHERE conversation_id = ?1
+                   AND (?2 IS NULL OR created_at < ?2 OR (created_at = ?2 AND id < ?3))
+                 ORDER BY created_at DESC, id DESC
+                 LIMIT ?4",
+            )
+            .map_err(db_err)?;
+        let mut items = stmt
+            .query_map(
+                rusqlite::params![conversation_id, stamp, id, i64::from(limit) + 1],
+                map_message,
+            )
+            .map_err(db_err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_err)?;
+        Ok(page_from(&mut items, limit, |item| {
+            super::conversations::cursor_of(&item.created_at, &item.id)
+        }))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn insert_message_at(
+        &self,
+        conversation_id: &str,
+        role: &str,
+        content: &str,
+        status: &str,
+        error_code: Option<&str>,
+        created_at: &str,
+    ) -> Result<Message, AppError> {
+        require_role(role)?;
+        require_status(status)?;
+        let message = Message {
+            id: new_id(),
+            conversation_id: conversation_id.to_string(),
+            role: role.to_string(),
+            content: content.to_string(),
+            status: status.to_string(),
+            error_code: error_code.map(str::to_string),
+            prompt_tokens: None,
+            completion_tokens: None,
+            created_at: created_at.to_string(),
+            updated_at: created_at.to_string(),
+        };
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO messages (
+                id, conversation_id, role, content, status, error_code,
+                prompt_tokens, completion_tokens, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, NULL, ?7, ?7)",
+            rusqlite::params![
+                message.id,
+                message.conversation_id,
+                message.role,
+                message.content,
+                message.status,
+                message.error_code,
+                message.created_at,
+            ],
+        )
+        .map_err(db_err)?;
+        Ok(message)
+    }
+}
+
+pub(crate) fn recover_interrupted(conn: &Connection) -> Result<(), AppError> {
+    conn.execute(
+        "UPDATE messages
+         SET status = 'failed', error_code = 'INTERRUPTED', updated_at = ?1
+         WHERE status = 'streaming'",
+        [now()],
+    )
+    .map_err(db_err)?;
+    Ok(())
+}
+
+fn map_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
+    Ok(Message {
+        id: row.get(0)?,
+        conversation_id: row.get(1)?,
+        role: row.get(2)?,
+        content: row.get(3)?,
+        status: row.get(4)?,
+        error_code: row.get(5)?,
+        prompt_tokens: row.get(6)?,
+        completion_tokens: row.get(7)?,
+        created_at: row.get(8)?,
+        updated_at: row.get(9)?,
+    })
+}
+
+#[cfg(test)]
+fn require_role(role: &str) -> Result<(), AppError> {
+    match role {
+        "user" | "assistant" => Ok(()),
+        _ => Err(AppError::InvalidConfig),
+    }
+}
+
+#[cfg(test)]
+fn require_status(status: &str) -> Result<(), AppError> {
+    match status {
+        "complete" | "streaming" | "failed" | "cancelled" => Ok(()),
+        _ => Err(AppError::InvalidConfig),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::TempDb;
+
+    #[test]
+    fn delete_removes_messages_and_restart_marks_streaming_failed() {
+        let mut temp = TempDb::open();
+        let conversation = temp.db().create_conversation(Some("Chat")).unwrap();
+        let older = temp
+            .db()
+            .insert_message_at(
+                &conversation.id,
+                "user",
+                "earlier",
+                "complete",
+                None,
+                "2026-01-01T00:00:00.000Z",
+            )
+            .unwrap();
+        temp.db()
+            .insert_message_at(
+                &conversation.id,
+                "assistant",
+                "partial",
+                "streaming",
+                None,
+                "2026-01-02T00:00:00.000Z",
+            )
+            .unwrap();
+        temp.db()
+            .insert_message_at(
+                &conversation.id,
+                "user",
+                "Hello",
+                "complete",
+                None,
+                "2026-01-03T00:00:00.000Z",
+            )
+            .unwrap();
+
+        let page = temp
+            .db()
+            .list_messages(&conversation.id, None, Some(1))
+            .unwrap();
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].content, "Hello");
+        assert!(page.next_cursor.is_some());
+
+        temp.reopen();
+        let page = temp
+            .db()
+            .list_messages(&conversation.id, None, None)
+            .unwrap();
+        let interrupted = page
+            .items
+            .iter()
+            .find(|item| item.content == "partial")
+            .unwrap();
+        assert_eq!(interrupted.status, "failed");
+        assert_eq!(interrupted.error_code.as_deref(), Some("INTERRUPTED"));
+        let kept = page.items.iter().find(|item| item.id == older.id).unwrap();
+        assert_eq!(kept.status, "complete");
+        assert_eq!(kept.error_code, None);
+
+        temp.db().delete_conversation(&conversation.id).unwrap();
+        let page = temp
+            .db()
+            .list_messages(&conversation.id, None, None)
+            .unwrap();
+        assert!(page.items.is_empty());
+        temp.reopen();
+        assert!(temp.db().get_conversation(&conversation.id).is_err());
+        assert!(
+            temp.db()
+                .list_messages(&conversation.id, None, None)
+                .unwrap()
+                .items
+                .is_empty()
+        );
+    }
+}

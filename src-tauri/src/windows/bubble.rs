@@ -67,5 +67,16 @@ fn default_origin(window: &WebviewWindow) -> Point {
 }
 
 fn remember(app: &AppHandle, point: Point) {
-    app.state::<ShellMemory>().set_bubble(point);
+    let memory = app.state::<ShellMemory>();
+    let previous = memory.bubble();
+    memory.set_bubble(point);
+    if (previous.x - point.x).abs() < 1.0 && (previous.y - point.y).abs() < 1.0 {
+        return;
+    }
+    let Some(db) = app.state::<crate::db::DbGate>().try_get() else {
+        return;
+    };
+    if db.set_bubble_position(point.x, point.y).is_err() {
+        eprintln!("failed to save the bubble position");
+    }
 }

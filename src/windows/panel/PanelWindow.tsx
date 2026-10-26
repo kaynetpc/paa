@@ -1,7 +1,17 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import {
+  createConversation,
+  deleteConversation,
+  listConversations,
+} from "../../lib/tauri/conversations";
 import { hidePanel, quitApp } from "../../lib/tauri/shell";
+import type { Conversation } from "../../types/conversation";
 
 export function PanelWindow() {
+  const [items, setItems] = useState<Conversation[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") {
@@ -9,23 +19,107 @@ export function PanelWindow() {
       }
     }
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    let active = true;
+    listConversations()
+      .then((page) => {
+        if (!active) {
+          return;
+        }
+        setItems(page.items);
+        setCursor(page.nextCursor);
+        setStatus("ready");
+      })
+      .catch(() => {
+        if (active) {
+          setStatus("error");
+        }
+      });
+    return () => {
+      active = false;
+      window.removeEventListener("keydown", onKey);
+    };
   }, []);
+
+  async function refresh() {
+    const page = await listConversations();
+    setItems(page.items);
+    setCursor(page.nextCursor);
+    setStatus("ready");
+  }
+
+  async function create() {
+    try {
+      await createConversation();
+      await refresh();
+    } catch {
+      setStatus("error");
+    }
+  }
+
+  async function remove(id: string) {
+    try {
+      await deleteConversation(id);
+      setItems((current) => current.filter((item) => item.id !== id));
+    } catch {
+      setStatus("error");
+    }
+  }
+
+  async function more() {
+    if (!cursor) {
+      return;
+    }
+    try {
+      const page = await listConversations(cursor);
+      setItems((current) => [...current, ...page.items]);
+      setCursor(page.nextCursor);
+    } catch {
+      setStatus("error");
+    }
+  }
 
   return (
     <section className="flex h-full flex-col bg-white text-neutral-900">
       <header className="flex items-center justify-between border-b border-neutral-200 px-4 py-3">
         <h1 className="text-sm font-medium">PAA</h1>
-        <button
-          type="button"
-          className="text-sm text-neutral-500"
-          onClick={() => void quitApp()}
-        >
-          Quit
-        </button>
+        <div className="flex items-center gap-3">
+          <button type="button" className="text-sm" onClick={() => void create()}>
+            New
+          </button>
+          <button type="button" className="text-sm text-neutral-500" onClick={() => void quitApp()}>
+            Quit
+          </button>
+        </div>
       </header>
-      <div className="grid flex-1 place-items-center">
-        <p className="text-sm text-neutral-500">Panel</p>
+      <div className="min-h-0 flex-1 overflow-auto px-3 py-3">
+        {status === "loading" && <p className="text-sm text-neutral-500">Loading conversations…</p>}
+        {status === "error" && (
+          <p className="text-sm text-neutral-500">Conversations are unavailable.</p>
+        )}
+        {status === "ready" && items.length === 0 && (
+          <p className="text-sm text-neutral-500">No conversations yet.</p>
+        )}
+        {status === "ready" && items.length > 0 && (
+          <ul className="flex flex-col gap-1">
+            {items.map((item) => (
+              <li key={item.id} className="flex items-center justify-between gap-3 px-2 py-2">
+                <span className="truncate text-sm">{item.title}</span>
+                <button
+                  type="button"
+                  className="text-xs text-neutral-500"
+                  onClick={() => void remove(item.id)}
+                >
+                  Delete
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {status === "ready" && cursor && (
+          <button type="button" className="mt-2 px-2 text-sm text-neutral-500" onClick={() => void more()}>
+            More
+          </button>
+        )}
       </div>
     </section>
   );

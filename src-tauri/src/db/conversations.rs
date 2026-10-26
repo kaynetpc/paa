@@ -1,0 +1,287 @@
+use rusqlite::OptionalExtension;
+use serde::Serialize;
+
+use crate::error::AppError;
+
+use super::{Database, Page, db_err, new_id, now};
+
+const DEFAULT_PROVIDER_ID: &str = "openai";
+const TITLE_LIMIT: usize = 120;
+const DEFAULT_PAGE: u32 = 30;
+const MAX_PAGE: u32 = 100;
+const CURSOR_SEP: char = '\u{1f}';
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Conversation {
+    pub id: String,
+    pub title: String,
+    pub provider_id: String,
+    pub model: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+impl Database {
+    pub fn create_conversation(&self, title: Option<&str>) -> Result<Conversation, AppError> {
+        let stamp = now();
+        self.insert_conversation(title, &stamp, &stamp)
+    }
+
+    pub(crate) fn insert_conversation(
+        &self,
+        title: Option<&str>,
+        created_at: &str,
+        updated_at: &str,
+    ) -> Result<Conversation, AppError> {
+        let conversation = Conversation {
+            id: new_id(),
+            title: clean_title(title, true)?,
+            provider_id: DEFAULT_PROVIDER_ID.to_string(),
+            model: String::new(),
+            created_at: created_at.to_string(),
+            updated_at: updated_at.to_string(),
+        };
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO conversations (id, title, provider_id, model, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            rusqlite::params![
+                conversation.id,
+                conversation.title,
+                conversation.provider_id,
+                conversation.model,
+                conversation.created_at,
+                conversation.updated_at,
+            ],
+        )
+        .map_err(db_err)?;
+        Ok(conversation)
+    }
+
+    pub fn list_conversations(
+        &self,
+        cursor: Option<&str>,
+        limit: Option<u32>,
+    ) -> Result<Page<Conversation>, AppError> {
+        let limit = page_limit(limit)?;
+        let (stamp, id) = cursor_parts(cursor)?;
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, title, provider_id, model, created_at, updated_at
+                 FROM conversations
+                 WHERE (?1 IS NULL OR updated_at < ?1 OR (updated_at = ?1 AND id < ?2))
+                 ORDER BY updated_at DESC, id DESC
+                 LIMIT ?3",
+            )
+            .map_err(db_err)?;
+        let mut items = stmt
+            .query_map(
+                rusqlite::params![stamp, id, i64::from(limit) + 1],
+                map_conversation,
+            )
+            .map_err(db_err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_err)?;
+        Ok(page_from(&mut items, limit, |item| {
+            cursor_of(&item.updated_at, &item.id)
+        }))
+    }
+
+    pub fn get_conversation(&self, id: &str) -> Result<Conversation, AppError> {
+        require_id(id)?;
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT id, title, provider_id, model, created_at, updated_at
+             FROM conversations WHERE id = ?1",
+            [id],
+            map_conversation,
+        )
+        .optional()
+        .map_err(db_err)?
+        .ok_or(AppError::InvalidConfig)
+    }
+
+    pub fn rename_conversation(&self, id: &str, title: &str) -> Result<Conversation, AppError> {
+        require_id(id)?;
+        let title = clean_title(Some(title), false)?;
+        let stamp = now();
+        let changed = {
+            let conn = self.lock()?;
+            conn.execute(
+                "UPDATE conversations SET title = ?1, updated_at = ?2 WHERE id = ?3",
+                rusqlite::params![title, stamp, id],
+            )
+            .map_err(db_err)?
+        };
+        if changed == 0 {
+            return Err(AppError::InvalidConfig);
+        }
+        self.get_conversation(id)
+    }
+
+    pub fn delete_conversation(&self, id: &str) -> Result<(), AppError> {
+        require_id(id)?;
+        let conn = self.lock()?;
+        let changed = conn
+            .execute("DELETE FROM conversations WHERE id = ?1", [id])
+            .map_err(db_err)?;
+        if changed == 0 {
+            Err(AppError::InvalidConfig)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+fn map_conversation(row: &rusqlite::Row<'_>) -> rusqlite::Result<Conversation> {
+    Ok(Conversation {
+        id: row.get(0)?,
+        title: row.get(1)?,
+        provider_id: row.get(2)?,
+        model: row.get(3)?,
+        created_at: row.get(4)?,
+        updated_at: row.get(5)?,
+    })
+}
+
+pub(crate) fn page_limit(limit: Option<u32>) -> Result<u32, AppError> {
+    match limit {
+        None => Ok(DEFAULT_PAGE),
+        Some(limit) if (1..=MAX_PAGE).contains(&limit) => Ok(limit),
+        Some(_) => Err(AppError::InvalidConfig),
+    }
+}
+
+pub(crate) fn cursor_parts(
+    cursor: Option<&str>,
+) -> Result<(Option<String>, Option<String>), AppError> {
+    let Some(cursor) = cursor else {
+        return Ok((None, None));
+    };
+    let (stamp, id) = cursor
+        .split_once(CURSOR_SEP)
+        .ok_or(AppError::InvalidConfig)?;
+    if stamp.is_empty() || id.is_empty() {
+        return Err(AppError::InvalidConfig);
+    }
+    Ok((Some(stamp.to_string()), Some(id.to_string())))
+}
+
+pub(crate) fn cursor_of(stamp: &str, id: &str) -> String {
+    format!("{stamp}{CURSOR_SEP}{id}")
+}
+
+pub(crate) fn page_from<T>(
+    items: &mut Vec<T>,
+    limit: u32,
+    cursor: impl Fn(&T) -> String,
+) -> Page<T> {
+    let next_cursor = if items.len() > limit as usize {
+        items.pop();
+        items.last().map(cursor)
+    } else {
+        None
+    };
+    Page {
+        items: std::mem::take(items),
+        next_cursor,
+    }
+}
+
+fn require_id(id: &str) -> Result<(), AppError> {
+    if id.trim().is_empty() {
+        Err(AppError::InvalidConfig)
+    } else {
+        Ok(())
+    }
+}
+
+fn clean_title(title: Option<&str>, default_when_empty: bool) -> Result<String, AppError> {
+    let trimmed = title.unwrap_or("").trim();
+    if trimmed.is_empty() {
+        return if default_when_empty {
+            Ok("New conversation".to_string())
+        } else {
+            Err(AppError::InvalidConfig)
+        };
+    }
+    if trimmed.chars().count() > TITLE_LIMIT {
+        Err(AppError::InvalidConfig)
+    } else {
+        Ok(trimmed.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::TempDb;
+
+    #[test]
+    fn conversations_survive_reopen_and_list_newest_first() {
+        let mut temp = TempDb::open();
+        temp.db()
+            .insert_conversation(
+                Some(" oldest "),
+                "2026-01-01T00:00:00.000Z",
+                "2026-01-01T00:00:00.000Z",
+            )
+            .unwrap();
+        temp.db()
+            .insert_conversation(
+                Some("middle"),
+                "2026-01-02T00:00:00.000Z",
+                "2026-01-02T00:00:00.000Z",
+            )
+            .unwrap();
+        let newest = temp
+            .db()
+            .insert_conversation(
+                Some("newest"),
+                "2026-01-03T00:00:00.000Z",
+                "2026-01-03T00:00:00.000Z",
+            )
+            .unwrap();
+
+        let page = temp.db().list_conversations(None, Some(2)).unwrap();
+        assert_eq!(page.items.len(), 2);
+        assert_eq!(page.items[0].title, "newest");
+        assert!(page.next_cursor.is_some());
+        let rest = temp
+            .db()
+            .list_conversations(page.next_cursor.as_deref(), Some(2))
+            .unwrap();
+        assert_eq!(rest.items.len(), 1);
+        assert_eq!(rest.items[0].title, "oldest");
+        assert!(rest.next_cursor.is_none());
+
+        let renamed = temp
+            .db()
+            .rename_conversation(&newest.id, "renamed")
+            .unwrap();
+        assert_eq!(renamed.title, "renamed");
+        temp.reopen();
+        let stored = temp.db().get_conversation(&newest.id).unwrap();
+        assert_eq!(stored.title, "renamed");
+        assert_eq!(
+            temp.db().create_conversation(None).unwrap().title,
+            "New conversation"
+        );
+    }
+
+    #[test]
+    fn bad_pages_and_missing_rows_are_rejected() {
+        let temp = TempDb::open();
+        assert!(temp.db().list_conversations(Some("nope"), None).is_err());
+        assert!(temp.db().list_conversations(None, Some(0)).is_err());
+        assert!(temp.db().get_conversation("missing").is_err());
+        assert!(temp.db().rename_conversation("missing", "title").is_err());
+        assert!(temp.db().delete_conversation("missing").is_err());
+        assert!(
+            temp.db()
+                .create_conversation(Some(&"x".repeat(121)))
+                .is_err()
+        );
+    }
+}
