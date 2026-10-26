@@ -6,6 +6,7 @@ use crate::error::AppError;
 use super::{Database, Page, db_err, new_id, now};
 
 const DEFAULT_PROVIDER_ID: &str = "openai";
+pub(crate) const DEFAULT_TITLE: &str = "New conversation";
 const TITLE_LIMIT: usize = 120;
 const DEFAULT_PAGE: u32 = 30;
 const MAX_PAGE: u32 = 100;
@@ -135,6 +136,23 @@ impl Database {
             Ok(())
         }
     }
+
+    pub fn touch_conversation(&self, id: &str) -> Result<(), AppError> {
+        require_id(id)?;
+        let changed = {
+            let conn = self.lock()?;
+            conn.execute(
+                "UPDATE conversations SET updated_at = ?1 WHERE id = ?2",
+                rusqlite::params![now(), id],
+            )
+            .map_err(db_err)?
+        };
+        if changed == 0 {
+            Err(AppError::InvalidConfig)
+        } else {
+            Ok(())
+        }
+    }
 }
 
 fn map_conversation(row: &rusqlite::Row<'_>) -> rusqlite::Result<Conversation> {
@@ -204,7 +222,7 @@ fn clean_title(title: Option<&str>, default_when_empty: bool) -> Result<String, 
     let trimmed = title.unwrap_or("").trim();
     if trimmed.is_empty() {
         return if default_when_empty {
-            Ok("New conversation".to_string())
+            Ok(DEFAULT_TITLE.to_string())
         } else {
             Err(AppError::InvalidConfig)
         };

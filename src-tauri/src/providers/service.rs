@@ -177,7 +177,7 @@ mod tests {
     use crate::db::TempDb;
     use crate::error::AppError;
     use crate::keystore::{MemoryStore, SecretStore};
-    use crate::providers::{AiProvider, ModelInfo};
+    use crate::providers::{AiProvider, CancelToken, ChatRequest, ModelInfo, StreamSink, Usage};
 
     const FIXTURE: &str = "sk-test-fixture-key-9f3a";
     const OTHER: &str = "sk-test-fixture-key-other-key";
@@ -204,6 +204,17 @@ mod tests {
             Ok(vec![ModelInfo {
                 id: "gpt-4o-mini".to_string(),
             }])
+        }
+
+        fn stream_chat(
+            &self,
+            key: &str,
+            request: &ChatRequest,
+            sink: &mut dyn StreamSink,
+            cancel: &CancelToken,
+        ) -> Result<Usage, AppError> {
+            let _ = (key, request, sink, cancel);
+            Err(AppError::Unexpected)
         }
     }
 

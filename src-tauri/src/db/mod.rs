@@ -15,6 +15,7 @@ use tauri::{AppHandle, Manager};
 use crate::error::AppError;
 
 pub use conversations::Conversation;
+pub(crate) use conversations::DEFAULT_TITLE;
 pub use messages::Message;
 pub use settings::{Settings, SettingsPatch};
 
@@ -178,7 +179,7 @@ pub(crate) fn db_err(error: rusqlite::Error) -> AppError {
 
 #[cfg(test)]
 pub(crate) struct TempDb {
-    database: Option<Database>,
+    database: Option<Arc<Database>>,
     dir: PathBuf,
 }
 
@@ -189,13 +190,17 @@ impl TempDb {
         std::fs::create_dir_all(&dir).unwrap();
         let database = Database::open(&dir.join("paa.sqlite")).unwrap();
         Self {
-            database: Some(database),
+            database: Some(Arc::new(database)),
             dir,
         }
     }
 
     pub(crate) fn db(&self) -> &Database {
         self.database.as_ref().expect("database")
+    }
+
+    pub(crate) fn shared(&self) -> Arc<Database> {
+        Arc::clone(self.database.as_ref().expect("database"))
     }
 
     pub(crate) fn path(&self) -> PathBuf {
@@ -205,7 +210,7 @@ impl TempDb {
     pub(crate) fn reopen(&mut self) {
         let path = self.dir.join("paa.sqlite");
         self.database.take();
-        self.database = Some(Database::open(&path).unwrap());
+        self.database = Some(Arc::new(Database::open(&path).unwrap()));
     }
 }
 

@@ -25,4 +25,13 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    files: ["**/*.test.ts"],
+    languageOptions: {
+      globals: {
+        expect: "readonly",
+        test: "readonly",
+      },
+    },
+  },
 );

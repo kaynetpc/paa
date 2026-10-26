@@ -8,12 +8,14 @@ import { appStatus } from "../../lib/tauri/app";
 import { providerStatus } from "../../lib/tauri/providers";
 import { hidePanel, quitApp } from "../../lib/tauri/shell";
 import type { Conversation } from "../../types/conversation";
+import { ChatScreen } from "./ChatScreen";
 import { SetupScreen } from "./SetupScreen";
 
 export function PanelWindow() {
   const [view, setView] = useState<"loading" | "setup" | "home" | "error">("loading");
   const [hasKey, setHasKey] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
+  const [chat, setChat] = useState<Conversation | null>(null);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -58,12 +60,21 @@ export function PanelWindow() {
       {view === "setup" && (
         <SetupScreen hasKey={hasKey} hint={hint} onFinished={() => setView("home")} />
       )}
-      {view === "home" && <ConversationList />}
+      {view === "home" && chat && (
+        <ChatScreen
+          conversation={chat}
+          onBack={() => setChat(null)}
+          onTitle={(title) =>
+            setChat((current) => (current ? { ...current, title } : current))
+          }
+        />
+      )}
+      {view === "home" && !chat && <ConversationList onOpen={setChat} />}
     </section>
   );
 }
 
-function ConversationList() {
+function ConversationList({ onOpen }: { onOpen: (conversation: Conversation) => void }) {
   const [items, setItems] = useState<Conversation[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -89,17 +100,10 @@ function ConversationList() {
     };
   }, []);
 
-  async function refresh() {
-    const page = await listConversations();
-    setItems(page.items);
-    setCursor(page.nextCursor);
-    setStatus("ready");
-  }
-
   async function create() {
     try {
-      await createConversation();
-      await refresh();
+      const created = await createConversation();
+      onOpen(created);
     } catch {
       setStatus("error");
     }
@@ -146,7 +150,13 @@ function ConversationList() {
           <ul className="flex flex-col gap-1">
             {items.map((item) => (
               <li key={item.id} className="flex items-center justify-between gap-3 px-2 py-2">
-                <span className="truncate text-sm">{item.title}</span>
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 truncate text-left text-sm"
+                  onClick={() => onOpen(item)}
+                >
+                  {item.title}
+                </button>
                 <button
                   type="button"
                   className="text-xs text-neutral-500"

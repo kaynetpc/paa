@@ -4,8 +4,6 @@ use serde::Serialize;
 use crate::error::AppError;
 
 use super::conversations::{cursor_parts, page_from, page_limit};
-#[cfg(test)]
-use super::new_id;
 use super::{Database, Page, db_err, now};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -21,6 +19,16 @@ pub struct Message {
     pub completion_tokens: Option<i64>,
     pub created_at: String,
     pub updated_at: String,
+}
+
+struct MessageDraft<'a> {
+    conversation_id: &'a str,
+    role: &'a str,
+    content: &'a str,
+    status: &'a str,
+    error_code: Option<&'a str>,
+    created_at: &'a str,
+    updated_at: &'a str,
 }
 
 impl Database {
@@ -60,6 +68,124 @@ impl Database {
         }))
     }
 
+    pub fn insert_message(
+        &self,
+        conversation_id: &str,
+        role: &str,
+        content: &str,
+        status: &str,
+    ) -> Result<Message, AppError> {
+        let stamp = now();
+        self.insert_message_row(MessageDraft {
+            conversation_id,
+            role,
+            content,
+            status,
+            error_code: None,
+            created_at: &stamp,
+            updated_at: &stamp,
+        })
+    }
+
+    pub fn finish_message(
+        &self,
+        id: &str,
+        content: &str,
+        status: &str,
+        error_code: Option<&str>,
+        prompt_tokens: Option<i64>,
+        completion_tokens: Option<i64>,
+    ) -> Result<(), AppError> {
+        if id.trim().is_empty() || status == "streaming" {
+            return Err(AppError::InvalidConfig);
+        }
+        require_status(status)?;
+        let stamp = now();
+        let changed = {
+            let conn = self.lock()?;
+            conn.execute(
+                "UPDATE messages
+                 SET content = ?1, status = ?2, error_code = ?3,
+                     prompt_tokens = ?4, completion_tokens = ?5, updated_at = ?6
+                 WHERE id = ?7",
+                rusqlite::params![
+                    content,
+                    status,
+                    error_code,
+                    prompt_tokens,
+                    completion_tokens,
+                    stamp,
+                    id,
+                ],
+            )
+            .map_err(db_err)?
+        };
+        if changed == 0 {
+            Err(AppError::InvalidConfig)
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn complete_messages(&self, conversation_id: &str) -> Result<Vec<Message>, AppError> {
+        if conversation_id.trim().is_empty() {
+            return Err(AppError::InvalidConfig);
+        }
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, conversation_id, role, content, status, error_code,
+                        prompt_tokens, completion_tokens, created_at, updated_at
+                 FROM messages
+                 WHERE conversation_id = ?1 AND status = 'complete'
+                 ORDER BY created_at ASC, id ASC",
+            )
+            .map_err(db_err)?;
+        stmt.query_map(rusqlite::params![conversation_id], map_message)
+            .map_err(db_err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_err)
+    }
+
+    fn insert_message_row(&self, draft: MessageDraft<'_>) -> Result<Message, AppError> {
+        if draft.conversation_id.trim().is_empty() {
+            return Err(AppError::InvalidConfig);
+        }
+        require_role(draft.role)?;
+        require_status(draft.status)?;
+        let message = Message {
+            id: super::new_id(),
+            conversation_id: draft.conversation_id.to_string(),
+            role: draft.role.to_string(),
+            content: draft.content.to_string(),
+            status: draft.status.to_string(),
+            error_code: draft.error_code.map(str::to_string),
+            prompt_tokens: None,
+            completion_tokens: None,
+            created_at: draft.created_at.to_string(),
+            updated_at: draft.updated_at.to_string(),
+        };
+        let conn = self.lock()?;
+        conn.execute(
+            "INSERT INTO messages (
+                id, conversation_id, role, content, status, error_code,
+                prompt_tokens, completion_tokens, created_at, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, NULL, ?7, ?8)",
+            rusqlite::params![
+                message.id,
+                message.conversation_id,
+                message.role,
+                message.content,
+                message.status,
+                message.error_code,
+                message.created_at,
+                message.updated_at,
+            ],
+        )
+        .map_err(db_err)?;
+        Ok(message)
+    }
+
     #[cfg(test)]
     pub(crate) fn insert_message_at(
         &self,
@@ -70,38 +196,15 @@ impl Database {
         error_code: Option<&str>,
         created_at: &str,
     ) -> Result<Message, AppError> {
-        require_role(role)?;
-        require_status(status)?;
-        let message = Message {
-            id: new_id(),
-            conversation_id: conversation_id.to_string(),
-            role: role.to_string(),
-            content: content.to_string(),
-            status: status.to_string(),
-            error_code: error_code.map(str::to_string),
-            prompt_tokens: None,
-            completion_tokens: None,
-            created_at: created_at.to_string(),
-            updated_at: created_at.to_string(),
-        };
-        let conn = self.lock()?;
-        conn.execute(
-            "INSERT INTO messages (
-                id, conversation_id, role, content, status, error_code,
-                prompt_tokens, completion_tokens, created_at, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, NULL, ?7, ?7)",
-            rusqlite::params![
-                message.id,
-                message.conversation_id,
-                message.role,
-                message.content,
-                message.status,
-                message.error_code,
-                message.created_at,
-            ],
-        )
-        .map_err(db_err)?;
-        Ok(message)
+        self.insert_message_row(MessageDraft {
+            conversation_id,
+            role,
+            content,
+            status,
+            error_code,
+            created_at,
+            updated_at: created_at,
+        })
     }
 }
 
@@ -131,7 +234,6 @@ fn map_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
     })
 }
 
-#[cfg(test)]
 fn require_role(role: &str) -> Result<(), AppError> {
     match role {
         "user" | "assistant" => Ok(()),
@@ -139,7 +241,6 @@ fn require_role(role: &str) -> Result<(), AppError> {
     }
 }
 
-#[cfg(test)]
 fn require_status(status: &str) -> Result<(), AppError> {
     match status {
         "complete" | "streaming" | "failed" | "cancelled" => Ok(()),

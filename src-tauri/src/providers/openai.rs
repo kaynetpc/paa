@@ -1,11 +1,12 @@
 use std::time::Duration;
 
-use serde::Deserialize;
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
 
 use crate::error::AppError;
 
-use super::{AiProvider, ModelInfo};
+use super::{AiProvider, CancelToken, ChatRequest, ChatTurn, ModelInfo, StreamSink, Usage};
 
 const OPENAI_BASE: &str = "https://api.openai.com";
 
@@ -102,6 +103,177 @@ impl AiProvider for OpenAiProvider {
             Err(ureq::Error::Transport(_)) => Err(AppError::Network),
         }
     }
+
+    fn stream_chat(
+        &self,
+        key: &str,
+        request: &ChatRequest,
+        sink: &mut dyn StreamSink,
+        cancel: &CancelToken,
+    ) -> Result<Usage, AppError> {
+        if cancel.is_cancelled() {
+            return Err(AppError::Cancelled);
+        }
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_io()
+            .enable_time()
+            .build()
+            .map_err(|_| AppError::Unexpected)?;
+        runtime.block_on(read_stream(&self.base, key, request, sink, cancel))
+    }
+}
+
+async fn read_stream(
+    base: &str,
+    key: &str,
+    request: &ChatRequest,
+    sink: &mut dyn StreamSink,
+    cancel: &CancelToken,
+) -> Result<Usage, AppError> {
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(20))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| AppError::Unexpected)?;
+    let url = format!("{base}/v1/chat/completions");
+    let body = outbound_body(request)?;
+    let mut authorization = format!("Bearer {key}");
+    let pending = client
+        .post(&url)
+        .header("Authorization", authorization.as_str())
+        .header("Content-Type", "application/json")
+        .body(body)
+        .send();
+    authorization.zeroize();
+    let response = pending.await.map_err(|_| {
+        crate::security::record("openai stream failed");
+        AppError::Network
+    })?;
+    let status = response.status();
+    if !status.is_success() {
+        let _body = response.bytes().await;
+        return Err(map_status(status.as_u16()));
+    }
+
+    let mut stream = response.bytes_stream();
+    let mut buffer = Vec::new();
+    let mut usage = Usage::default();
+    loop {
+        tokio::select! {
+            biased;
+            () = cancel_signal(cancel) => return Err(AppError::Cancelled),
+            next = stream.next() => {
+                match next {
+                    None => break,
+                    Some(Err(_)) => {
+                        crate::security::record("openai stream failed");
+                        return Err(AppError::Network);
+                    }
+                    Some(Ok(chunk)) => {
+                        buffer.extend_from_slice(&chunk);
+                        if consume_lines(&mut buffer, sink, cancel, &mut usage)? {
+                            return Ok(usage);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if cancel.is_cancelled() {
+        Err(AppError::Cancelled)
+    } else {
+        Ok(usage)
+    }
+}
+
+fn outbound_body(request: &ChatRequest) -> Result<Vec<u8>, AppError> {
+    #[derive(Serialize)]
+    struct Body<'a> {
+        model: &'a str,
+        messages: &'a [ChatTurn],
+        stream: bool,
+        stream_options: UsageFlag,
+    }
+    #[derive(Serialize)]
+    struct UsageFlag {
+        include_usage: bool,
+    }
+    serde_json::to_vec(&Body {
+        model: &request.model,
+        messages: &request.messages,
+        stream: true,
+        stream_options: UsageFlag {
+            include_usage: true,
+        },
+    })
+    .map_err(|_| AppError::Unexpected)
+}
+
+async fn cancel_signal(cancel: &CancelToken) {
+    loop {
+        if cancel.is_cancelled() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+fn consume_lines(
+    buffer: &mut Vec<u8>,
+    sink: &mut dyn StreamSink,
+    cancel: &CancelToken,
+    usage: &mut Usage,
+) -> Result<bool, AppError> {
+    while let Some(index) = buffer.iter().position(|byte| *byte == b'\n') {
+        if cancel.is_cancelled() {
+            return Err(AppError::Cancelled);
+        }
+        let line: Vec<u8> = buffer.drain(..=index).collect();
+        let line = String::from_utf8(line).map_err(|_| AppError::ProviderUnavailable)?;
+        if apply_sse_line(&line, sink, usage)? {
+            return Ok(true);
+        }
+        if cancel.is_cancelled() {
+            return Err(AppError::Cancelled);
+        }
+    }
+    Ok(false)
+}
+
+fn apply_sse_line(
+    line: &str,
+    sink: &mut dyn StreamSink,
+    usage: &mut Usage,
+) -> Result<bool, AppError> {
+    let line = line.trim_end_matches(['\r', '\n']);
+    if line.is_empty() || line.starts_with(':') {
+        return Ok(false);
+    }
+    let Some(data) = line.strip_prefix("data:") else {
+        return Ok(false);
+    };
+    let data = data.trim_start();
+    if data == "[DONE]" {
+        return Ok(true);
+    }
+    let chunk: StreamChunk = serde_json::from_str(data).map_err(|_| {
+        crate::security::record("openai stream chunk could not be read");
+        AppError::ProviderUnavailable
+    })?;
+    if let Some(body) = chunk.usage {
+        usage.prompt_tokens = body.prompt_tokens.or(usage.prompt_tokens);
+        usage.completion_tokens = body.completion_tokens.or(usage.completion_tokens);
+    }
+    if let Some(choices) = chunk.choices {
+        for choice in choices {
+            if let Some(text) = choice.delta.and_then(|delta| delta.content)
+                && !text.is_empty()
+            {
+                sink.delta(&text);
+            }
+        }
+    }
+    Ok(false)
 }
 
 fn map_status(status: u16) -> AppError {
@@ -140,14 +312,37 @@ struct ModelRow {
     id: String,
 }
 
+#[derive(Deserialize)]
+struct StreamChunk {
+    #[serde(default)]
+    choices: Option<Vec<StreamChoice>>,
+    usage: Option<StreamUsageBody>,
+}
+
+#[derive(Deserialize)]
+struct StreamChoice {
+    delta: Option<StreamDelta>,
+}
+
+#[derive(Deserialize)]
+struct StreamDelta {
+    content: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct StreamUsageBody {
+    prompt_tokens: Option<i64>,
+    completion_tokens: Option<i64>,
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
 
-    use super::OpenAiProvider;
+    use super::{OpenAiProvider, outbound_body};
     use crate::error::AppError;
-    use crate::providers::AiProvider;
+    use crate::providers::{AiProvider, CancelToken, ChatRequest, ChatTurn, StreamSink};
 
     const FIXTURE: &str = "sk-test-fixture-key-9f3a";
 
@@ -203,6 +398,113 @@ mod tests {
             .test_key(FIXTURE)
             .unwrap_err();
         assert_eq!(error, AppError::Network);
+    }
+
+    #[test]
+    fn chat_body_streams_without_tools_or_the_key() {
+        let body = outbound_body(&sample_request()).unwrap();
+        let text = String::from_utf8(body).unwrap();
+        assert!(text.contains("\"stream\":true"));
+        assert!(!text.contains("tools"));
+        assert!(!text.contains(FIXTURE));
+    }
+
+    #[test]
+    fn a_short_stream_returns_text_and_usage() {
+        let body = "\
+data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\n\n\
+data: {\"choices\":[{\"delta\":{\"content\":\"lo\"}}]}\n\n\
+data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":2}}\n\n\
+data: [DONE]\n\n";
+        let provider = OpenAiProvider::with_base(&serve(200, body));
+        let mut sink = Collect::default();
+        let usage = provider
+            .stream_chat(FIXTURE, &sample_request(), &mut sink, &CancelToken::new())
+            .unwrap();
+        assert_eq!(sink.text, "Hello");
+        assert_eq!(usage.prompt_tokens, Some(3));
+        assert_eq!(usage.completion_tokens, Some(2));
+        assert!(!usage_debug(&usage).contains(FIXTURE));
+    }
+
+    #[test]
+    fn cancel_keeps_only_the_text_already_received() {
+        let body = "\
+data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\n\n\
+data: {\"choices\":[{\"delta\":{\"content\":\"NO\"}}]}\n\n\
+data: [DONE]\n\n";
+        let provider = OpenAiProvider::with_base(&serve(200, body));
+        let cancel = CancelToken::new();
+        let mut sink = Collect {
+            text: String::new(),
+            cancel: Some(cancel.clone()),
+        };
+        let error = provider
+            .stream_chat(FIXTURE, &sample_request(), &mut sink, &cancel)
+            .unwrap_err();
+        assert_eq!(error, AppError::Cancelled);
+        assert_eq!(sink.text, "Hel");
+        assert!(!error.to_string().contains(FIXTURE));
+    }
+
+    #[test]
+    fn stream_status_codes_stay_safe() {
+        let rejected = serve(
+            401,
+            r#"{"error":{"message":"bad sk-test-fixture-key-9f3a"}}"#,
+        );
+        let error = OpenAiProvider::with_base(&rejected)
+            .stream_chat(
+                FIXTURE,
+                &sample_request(),
+                &mut Collect::default(),
+                &CancelToken::new(),
+            )
+            .unwrap_err();
+        assert_eq!(error, AppError::InvalidKey);
+        assert!(!error.to_string().contains(FIXTURE));
+
+        let limited = serve(429, "{}");
+        assert_eq!(
+            OpenAiProvider::with_base(&limited)
+                .stream_chat(
+                    FIXTURE,
+                    &sample_request(),
+                    &mut Collect::default(),
+                    &CancelToken::new(),
+                )
+                .unwrap_err(),
+            AppError::RateLimit
+        );
+    }
+
+    fn sample_request() -> ChatRequest {
+        ChatRequest {
+            model: "gpt-4o-mini".to_string(),
+            messages: vec![ChatTurn {
+                role: "user".to_string(),
+                content: "Hi".to_string(),
+            }],
+        }
+    }
+
+    fn usage_debug(usage: &crate::providers::Usage) -> String {
+        format!("{usage:?}")
+    }
+
+    #[derive(Default)]
+    struct Collect {
+        text: String,
+        cancel: Option<CancelToken>,
+    }
+
+    impl StreamSink for Collect {
+        fn delta(&mut self, text: &str) {
+            self.text.push_str(text);
+            if let Some(cancel) = &self.cancel {
+                cancel.cancel();
+            }
+        }
     }
 
     fn serve(status: u16, body: &str) -> String {

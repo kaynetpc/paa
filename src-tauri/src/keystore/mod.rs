@@ -32,6 +32,10 @@ impl Secrets {
     pub fn store(&self) -> &dyn SecretStore {
         self.store.as_ref()
     }
+
+    pub fn shared(&self) -> Arc<dyn SecretStore> {
+        Arc::clone(&self.store)
+    }
 }
 
 struct WindowsStore;

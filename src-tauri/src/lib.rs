@@ -1,3 +1,4 @@
+mod chat;
 mod commands;
 mod db;
 mod error;
@@ -17,6 +18,7 @@ pub fn run() {
         .manage(db::DbGate::pending())
         .manage(keystore::Secrets::production())
         .manage(providers::ProviderRegistry::new())
+        .manage(chat::ChatRuns::default())
         .invoke_handler(commands::handler())
         .setup(|app| {
             windows::start(app.handle())?;

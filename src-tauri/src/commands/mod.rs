@@ -1,4 +1,5 @@
 mod app;
+mod chat;
 mod conversations;
 mod providers;
 mod settings;
@@ -25,6 +26,8 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         conversations::conversation_delete,
         conversations::conversation_rename,
         conversations::message_list,
+        chat::chat_send,
+        chat::chat_cancel,
         shell::shell_open_panel,
         shell::shell_hide_panel,
         shell::shell_quit

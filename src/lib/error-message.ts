@@ -1,3 +1,23 @@
+const ERROR_TEXT: Record<string, string> = {
+  INVALID_KEY: "The provider rejected the API key.",
+  PROVIDER_UNAVAILABLE: "The provider is unavailable.",
+  NETWORK: "The network request failed.",
+  RATE_LIMIT: "The provider is rate limiting requests.",
+  INVALID_CONFIG: "The configuration is invalid.",
+  BUSY: "A response is already being generated.",
+  DATABASE: "The local database request failed.",
+  INTERRUPTED: "The response was interrupted.",
+  CANCELLED: "The response was stopped.",
+  UNEXPECTED: "Something unexpected went wrong.",
+};
+
+export function messageError(code: string | null): string {
+  if (!code) {
+    return "";
+  }
+  return ERROR_TEXT[code] ?? ERROR_TEXT.UNEXPECTED;
+}
+
 export function errorMessage(error: unknown): string {
   const value = typeof error === "string" ? parseError(error) : error;
   if (value && typeof value === "object" && "message" in value) {

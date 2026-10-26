@@ -1,0 +1,145 @@
+use std::sync::Arc;
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, State};
+
+use crate::chat::{self, ChatContext, ChatEvents, ChatRuns};
+use crate::db::DbGate;
+use crate::error::AppError;
+use crate::keystore::Secrets;
+use crate::providers::{ProviderRegistry, Usage};
+
+struct TauriChatEvents {
+    app: AppHandle,
+}
+
+impl ChatEvents for TauriChatEvents {
+    fn start(&self, conversation_id: &str, assistant_message_id: &str) {
+        emit(
+            &self.app,
+            "chat://start",
+            ChatStart {
+                conversation_id: conversation_id.to_string(),
+                assistant_message_id: assistant_message_id.to_string(),
+            },
+        );
+    }
+
+    fn delta(&self, assistant_message_id: &str, text: &str) {
+        emit(
+            &self.app,
+            "chat://delta",
+            ChatDelta {
+                assistant_message_id: assistant_message_id.to_string(),
+                text: text.to_string(),
+            },
+        );
+    }
+
+    fn done(&self, assistant_message_id: &str, usage: &Usage) {
+        emit(
+            &self.app,
+            "chat://done",
+            ChatDone {
+                assistant_message_id: assistant_message_id.to_string(),
+                prompt_tokens: usage.prompt_tokens,
+                completion_tokens: usage.completion_tokens,
+            },
+        );
+    }
+
+    fn error(&self, assistant_message_id: &str, error: AppError) {
+        emit(
+            &self.app,
+            "chat://error",
+            ChatErrorEvent {
+                assistant_message_id: assistant_message_id.to_string(),
+                code: error.code().to_string(),
+                message: error.to_string(),
+            },
+        );
+    }
+
+    fn cancelled(&self, assistant_message_id: &str, text: &str) {
+        emit(
+            &self.app,
+            "chat://cancelled",
+            ChatCancelled {
+                assistant_message_id: assistant_message_id.to_string(),
+                text: text.to_string(),
+            },
+        );
+    }
+}
+
+fn emit<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: T) {
+    let _ = app.emit(event, payload);
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatStart {
+    conversation_id: String,
+    assistant_message_id: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatDelta {
+    assistant_message_id: String,
+    text: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatDone {
+    assistant_message_id: String,
+    prompt_tokens: Option<i64>,
+    completion_tokens: Option<i64>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatErrorEvent {
+    assistant_message_id: String,
+    code: String,
+    message: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ChatCancelled {
+    assistant_message_id: String,
+    text: String,
+}
+
+#[tauri::command]
+pub fn chat_send(
+    app: AppHandle,
+    gate: State<'_, DbGate>,
+    secrets: State<'_, Secrets>,
+    registry: State<'_, ProviderRegistry>,
+    runs: State<'_, ChatRuns>,
+    conversation_id: String,
+    text: String,
+) -> Result<chat::ChatAccepted, AppError> {
+    let db = gate.wait()?;
+    let conversation = db.get_conversation(&conversation_id)?;
+    let provider = registry.shared(&conversation.provider_id)?;
+    chat::send(
+        ChatContext {
+            db,
+            secrets: secrets.shared(),
+            provider,
+            runs: (*runs).clone(),
+            events: Arc::new(TauriChatEvents { app }),
+        },
+        &conversation_id,
+        &text,
+    )
+}
+
+#[tauri::command]
+pub fn chat_cancel(runs: State<'_, ChatRuns>, conversation_id: String) -> Result<(), AppError> {
+    chat::cancel(&runs, &conversation_id)
+}

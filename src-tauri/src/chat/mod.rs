@@ -1,0 +1,791 @@
+mod batch;
+mod prompt;
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use serde::Serialize;
+
+use crate::db::{DEFAULT_TITLE, Database};
+use crate::error::AppError;
+use crate::keystore::{OPENAI_ACCOUNT, SecretStore};
+use crate::providers::{AiProvider, CancelToken, ChatRequest, ChatTurn, StreamSink, Usage};
+
+use batch::DeltaBatch;
+use prompt::assemble;
+
+const TEXT_LIMIT: usize = 100_000;
+
+#[derive(Clone, Default)]
+pub struct ChatRuns {
+    inner: Arc<Mutex<HashMap<String, CancelToken>>>,
+}
+
+impl ChatRuns {
+    pub fn try_start(&self, conversation_id: &str) -> Result<CancelToken, AppError> {
+        let mut runs = self.inner.lock().map_err(|_| AppError::Unexpected)?;
+        if runs.contains_key(conversation_id) {
+            return Err(AppError::Busy);
+        }
+        let token = CancelToken::new();
+        runs.insert(conversation_id.to_string(), token.clone());
+        Ok(token)
+    }
+
+    pub fn cancel(&self, conversation_id: &str) -> Result<(), AppError> {
+        let runs = self.inner.lock().map_err(|_| AppError::Unexpected)?;
+        if let Some(token) = runs.get(conversation_id) {
+            token.cancel();
+        }
+        Ok(())
+    }
+
+    pub fn remove(&self, conversation_id: &str) {
+        if let Ok(mut runs) = self.inner.lock() {
+            runs.remove(conversation_id);
+        }
+    }
+}
+
+pub trait ChatEvents: Send + Sync {
+    fn start(&self, conversation_id: &str, assistant_message_id: &str);
+    fn delta(&self, assistant_message_id: &str, text: &str);
+    fn done(&self, assistant_message_id: &str, usage: &Usage);
+    fn error(&self, assistant_message_id: &str, error: AppError);
+    fn cancelled(&self, assistant_message_id: &str, text: &str);
+}
+
+pub struct ChatContext {
+    pub db: Arc<Database>,
+    pub secrets: Arc<dyn SecretStore>,
+    pub provider: Arc<dyn AiProvider>,
+    pub runs: ChatRuns,
+    pub events: Arc<dyn ChatEvents>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatAccepted {
+    pub user_message_id: String,
+    pub assistant_message_id: String,
+}
+
+pub fn send(ctx: ChatContext, conversation_id: &str, text: &str) -> Result<ChatAccepted, AppError> {
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > TEXT_LIMIT {
+        return Err(AppError::InvalidConfig);
+    }
+    let text = text.to_string();
+    let conversation = ctx.db.get_conversation(conversation_id)?;
+    if conversation.provider_id != ctx.provider.id() || conversation.model.trim().is_empty() {
+        return Err(AppError::InvalidConfig);
+    }
+    if ctx.secrets.get(OPENAI_ACCOUNT)?.is_none() {
+        crate::security::record("openai credential is missing from the credential store");
+        return Err(AppError::InvalidConfig);
+    }
+
+    let cancel = ctx.runs.try_start(&conversation.id)?;
+    let user = match ctx
+        .db
+        .insert_message(&conversation.id, "user", &text, "complete")
+    {
+        Ok(message) => message,
+        Err(error) => {
+            ctx.runs.remove(&conversation.id);
+            return Err(error);
+        }
+    };
+    if conversation.title == DEFAULT_TITLE {
+        let _ = ctx
+            .db
+            .rename_conversation(&conversation.id, &title_from(&text));
+    }
+    let _ = ctx.db.touch_conversation(&conversation.id);
+    let assistant = match ctx
+        .db
+        .insert_message(&conversation.id, "assistant", "", "streaming")
+    {
+        Ok(message) => message,
+        Err(error) => {
+            ctx.runs.remove(&conversation.id);
+            return Err(error);
+        }
+    };
+
+    let job = Job {
+        db: Arc::clone(&ctx.db),
+        secrets: Arc::clone(&ctx.secrets),
+        provider: Arc::clone(&ctx.provider),
+        runs: ctx.runs.clone(),
+        events: Arc::clone(&ctx.events),
+        conversation_id: conversation.id.clone(),
+        user_text: text,
+        model: conversation.model,
+        user_id: user.id.clone(),
+        assistant_id: assistant.id.clone(),
+        cancel,
+    };
+    if std::thread::Builder::new()
+        .name("paa-chat".to_string())
+        .spawn(move || generate(job))
+        .is_err()
+    {
+        let _ = ctx.db.finish_message(
+            &assistant.id,
+            "",
+            "failed",
+            Some(AppError::Unexpected.code()),
+            None,
+            None,
+        );
+        ctx.runs.remove(&conversation.id);
+        return Err(AppError::Unexpected);
+    }
+
+    Ok(ChatAccepted {
+        user_message_id: user.id,
+        assistant_message_id: assistant.id,
+    })
+}
+
+pub fn cancel(runs: &ChatRuns, conversation_id: &str) -> Result<(), AppError> {
+    if conversation_id.trim().is_empty() {
+        return Err(AppError::InvalidConfig);
+    }
+    runs.cancel(conversation_id)
+}
+
+struct Job {
+    db: Arc<Database>,
+    secrets: Arc<dyn SecretStore>,
+    provider: Arc<dyn AiProvider>,
+    runs: ChatRuns,
+    events: Arc<dyn ChatEvents>,
+    conversation_id: String,
+    user_text: String,
+    model: String,
+    user_id: String,
+    assistant_id: String,
+    cancel: CancelToken,
+}
+
+struct Slot {
+    runs: ChatRuns,
+    conversation_id: String,
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.runs.remove(&self.conversation_id);
+    }
+}
+
+fn generate(job: Job) {
+    let _slot = Slot {
+        runs: job.runs.clone(),
+        conversation_id: job.conversation_id.clone(),
+    };
+    job.events.start(&job.conversation_id, &job.assistant_id);
+    let mut sink = EmittingSink {
+        assistant_id: job.assistant_id.clone(),
+        events: Arc::clone(&job.events),
+        batch: DeltaBatch::new(),
+        full: String::new(),
+    };
+    let outcome = stream_turn(&job, &mut sink);
+    sink.flush();
+    settle(&job, &sink.full, outcome);
+}
+
+fn stream_turn(job: &Job, sink: &mut EmittingSink) -> Result<Usage, AppError> {
+    let Some(key) = job.secrets.get(OPENAI_ACCOUNT)? else {
+        crate::security::record("openai credential is missing from the credential store");
+        return Err(AppError::InvalidConfig);
+    };
+    let history = job.db.complete_messages(&job.conversation_id)?;
+    let history: Vec<ChatTurn> = history
+        .into_iter()
+        .filter(|message| message.id != job.user_id && !message.content.is_empty())
+        .map(|message| ChatTurn {
+            role: message.role,
+            content: message.content,
+        })
+        .collect();
+    let request = ChatRequest {
+        model: job.model.clone(),
+        messages: assemble(&history, &job.user_text),
+    };
+    job.provider.stream_chat(&key, &request, sink, &job.cancel)
+}
+
+fn settle(job: &Job, partial: &str, outcome: Result<Usage, AppError>) {
+    match outcome {
+        Ok(usage) => {
+            if let Err(error) = job.db.finish_message(
+                &job.assistant_id,
+                partial,
+                "complete",
+                None,
+                usage.prompt_tokens,
+                usage.completion_tokens,
+            ) {
+                job.events.error(&job.assistant_id, error);
+                return;
+            }
+            let _ = job.db.touch_conversation(&job.conversation_id);
+            job.events.done(&job.assistant_id, &usage);
+        }
+        Err(AppError::Cancelled) => {
+            let _ = job.db.finish_message(
+                &job.assistant_id,
+                partial,
+                "cancelled",
+                Some(AppError::Cancelled.code()),
+                None,
+                None,
+            );
+            job.events.cancelled(&job.assistant_id, partial);
+        }
+        Err(error) => {
+            let _ = job.db.finish_message(
+                &job.assistant_id,
+                partial,
+                "failed",
+                Some(error.code()),
+                None,
+                None,
+            );
+            job.events.error(&job.assistant_id, error);
+        }
+    }
+}
+
+fn title_from(text: &str) -> String {
+    let line = text.lines().next().unwrap_or("").trim();
+    let title: String = line.chars().take(80).collect();
+    if title.is_empty() {
+        DEFAULT_TITLE.to_string()
+    } else {
+        title
+    }
+}
+
+struct EmittingSink {
+    assistant_id: String,
+    events: Arc<dyn ChatEvents>,
+    batch: DeltaBatch,
+    full: String,
+}
+
+impl StreamSink for EmittingSink {
+    fn delta(&mut self, text: &str) {
+        self.full.push_str(text);
+        if let Some(chunk) = self.batch.push(text, Instant::now()) {
+            self.events.delta(&self.assistant_id, &chunk);
+        }
+    }
+}
+
+impl EmittingSink {
+    fn flush(&mut self) {
+        if let Some(chunk) = self.batch.flush() {
+            self.events.delta(&self.assistant_id, &chunk);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    use super::{ChatContext, ChatEvents, ChatRuns, send};
+    use crate::db::{Database, TempDb};
+    use crate::error::AppError;
+    use crate::keystore::{MemoryStore, OPENAI_ACCOUNT, SecretStore};
+    use crate::providers::{
+        AiProvider, CancelToken, ChatRequest, ChatTurn, ModelInfo, StreamSink, Usage,
+    };
+
+    const FIXTURE: &str = "sk-test-fixture-key-9f3a";
+
+    #[derive(Default)]
+    struct Log {
+        items: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl Log {
+        fn push(&self, item: String) {
+            self.items.lock().expect("log").push(item);
+        }
+
+        fn joined(&self) -> String {
+            self.items.lock().expect("log").join("\n")
+        }
+    }
+
+    impl ChatEvents for Log {
+        fn start(&self, conversation_id: &str, assistant_message_id: &str) {
+            self.push(format!("start:{conversation_id}:{assistant_message_id}"));
+        }
+
+        fn delta(&self, assistant_message_id: &str, text: &str) {
+            self.push(format!("delta:{assistant_message_id}:{text}"));
+        }
+
+        fn done(&self, assistant_message_id: &str, usage: &Usage) {
+            self.push(format!(
+                "done:{assistant_message_id}:{:?}:{:?}",
+                usage.prompt_tokens, usage.completion_tokens
+            ));
+        }
+
+        fn error(&self, assistant_message_id: &str, error: AppError) {
+            self.push(format!(
+                "error:{assistant_message_id}:{}:{}",
+                error.code(),
+                error
+            ));
+        }
+
+        fn cancelled(&self, assistant_message_id: &str, text: &str) {
+            self.push(format!("cancelled:{assistant_message_id}:{text}"));
+        }
+    }
+
+    enum Mode {
+        Words(Vec<String>),
+        Fail(AppError),
+        Hold,
+    }
+
+    struct Script {
+        seen: std::sync::Mutex<Vec<ChatTurn>>,
+        mode: Mode,
+        started: AtomicBool,
+    }
+
+    impl AiProvider for Script {
+        fn id(&self) -> &'static str {
+            "openai"
+        }
+
+        fn test_key(&self, _key: &str) -> Result<(), AppError> {
+            Ok(())
+        }
+
+        fn list_models(&self, _key: &str) -> Result<Vec<ModelInfo>, AppError> {
+            Ok(Vec::new())
+        }
+
+        fn stream_chat(
+            &self,
+            key: &str,
+            request: &ChatRequest,
+            sink: &mut dyn StreamSink,
+            cancel: &CancelToken,
+        ) -> Result<Usage, AppError> {
+            self.started.store(true, Ordering::SeqCst);
+            if key != FIXTURE {
+                return Err(AppError::InvalidKey);
+            }
+            *self.seen.lock().expect("seen") = request.messages.clone();
+            match &self.mode {
+                Mode::Fail(error) => Err(*error),
+                Mode::Words(words) => {
+                    for word in words {
+                        if cancel.is_cancelled() {
+                            return Err(AppError::Cancelled);
+                        }
+                        sink.delta(word);
+                    }
+                    Ok(Usage {
+                        prompt_tokens: Some(4),
+                        completion_tokens: Some(1),
+                    })
+                }
+                Mode::Hold => {
+                    sink.delta("Hi");
+                    let start = Instant::now();
+                    while !cancel.is_cancelled() {
+                        if start.elapsed() > Duration::from_secs(3) {
+                            return Err(AppError::Unexpected);
+                        }
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(AppError::Cancelled)
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_reply_is_stored_and_survives_restart() {
+        let mut temp = TempDb::open();
+        let conversation = temp
+            .db()
+            .insert_conversation(
+                None,
+                "gpt-4o-mini",
+                "2026-01-01T00:00:00.000Z",
+                "2026-01-01T00:00:00.000Z",
+            )
+            .unwrap();
+        temp.db()
+            .insert_message(&conversation.id, "user", "earlier", "complete")
+            .unwrap();
+        temp.db()
+            .insert_message(&conversation.id, "assistant", "hidden failure", "failed")
+            .unwrap();
+        let script = std::sync::Arc::new(Script {
+            seen: std::sync::Mutex::new(Vec::new()),
+            mode: Mode::Words(vec!["Hello".to_string()]),
+            started: AtomicBool::new(false),
+        });
+        let log = std::sync::Arc::new(Log::default());
+        let accepted = send(
+            context(&temp, script.clone(), log.clone()),
+            &conversation.id,
+            "  Hello  ",
+        )
+        .unwrap();
+        let assistant =
+            wait_until_settled(temp.db(), &conversation.id, &accepted.assistant_message_id);
+        assert_eq!(assistant.status, "complete");
+        assert_eq!(assistant.content, "Hello");
+        assert_eq!(assistant.prompt_tokens, Some(4));
+        assert_eq!(assistant.completion_tokens, Some(1));
+        let user = message(temp.db(), &conversation.id, &accepted.user_message_id);
+        assert_eq!(user.content, "Hello");
+        assert_eq!(user.status, "complete");
+        assert_eq!(
+            temp.db().get_conversation(&conversation.id).unwrap().title,
+            "Hello"
+        );
+        let seen = script.seen.lock().unwrap().clone();
+        assert_eq!(
+            seen,
+            vec![
+                ChatTurn {
+                    role: "user".to_string(),
+                    content: "earlier".to_string(),
+                },
+                ChatTurn {
+                    role: "user".to_string(),
+                    content: "Hello".to_string(),
+                },
+            ]
+        );
+        let events = log.joined();
+        assert!(events.contains("delta:"));
+        assert!(events.contains("Hello"));
+        assert!(events.contains("done:"));
+        assert!(!events.contains(FIXTURE));
+        assert!(!events.contains("hidden failure"));
+        assert_file_omits_key(&temp);
+
+        temp.reopen();
+        let assistant = message(temp.db(), &conversation.id, &accepted.assistant_message_id);
+        assert_eq!(assistant.content, "Hello");
+        assert_eq!(assistant.status, "complete");
+        assert_eq!(
+            message(temp.db(), &conversation.id, &accepted.user_message_id).content,
+            "Hello"
+        );
+    }
+
+    #[test]
+    fn a_rejected_key_keeps_the_user_message() {
+        let temp = TempDb::open();
+        let conversation = conversation(&temp);
+        let log = std::sync::Arc::new(Log::default());
+        let accepted = send(
+            context(
+                &temp,
+                std::sync::Arc::new(Script {
+                    seen: std::sync::Mutex::new(Vec::new()),
+                    mode: Mode::Fail(AppError::InvalidKey),
+                    started: AtomicBool::new(false),
+                }),
+                log.clone(),
+            ),
+            &conversation.id,
+            "Keep me",
+        )
+        .unwrap();
+        let assistant =
+            wait_until_settled(temp.db(), &conversation.id, &accepted.assistant_message_id);
+        assert_eq!(assistant.status, "failed");
+        assert_eq!(assistant.error_code.as_deref(), Some("INVALID_KEY"));
+        assert_eq!(
+            message(temp.db(), &conversation.id, &accepted.user_message_id).content,
+            "Keep me"
+        );
+        let events = log.joined();
+        assert!(events.contains("INVALID_KEY"));
+        assert!(events.contains("The provider rejected the API key."));
+        assert!(!events.contains(FIXTURE));
+    }
+
+    #[test]
+    fn an_offline_provider_keeps_the_user_message() {
+        let temp = TempDb::open();
+        let conversation = conversation(&temp);
+        let accepted = send(
+            context(
+                &temp,
+                std::sync::Arc::new(Script {
+                    seen: std::sync::Mutex::new(Vec::new()),
+                    mode: Mode::Fail(AppError::Network),
+                    started: AtomicBool::new(false),
+                }),
+                std::sync::Arc::new(Log::default()),
+            ),
+            &conversation.id,
+            "Still here",
+        )
+        .unwrap();
+        let assistant =
+            wait_until_settled(temp.db(), &conversation.id, &accepted.assistant_message_id);
+        assert_eq!(assistant.status, "failed");
+        assert_eq!(assistant.error_code.as_deref(), Some("NETWORK"));
+        assert_eq!(
+            message(temp.db(), &conversation.id, &accepted.user_message_id).status,
+            "complete"
+        );
+    }
+
+    #[test]
+    fn a_second_send_is_busy_until_cancel() {
+        let temp = TempDb::open();
+        let conversation = conversation(&temp);
+        let script = std::sync::Arc::new(Script {
+            seen: std::sync::Mutex::new(Vec::new()),
+            mode: Mode::Hold,
+            started: AtomicBool::new(false),
+        });
+        let runs = ChatRuns::default();
+        let secrets = secrets();
+        let log = std::sync::Arc::new(Log::default());
+        let first = send(
+            ChatContext {
+                db: temp.shared(),
+                secrets: secrets.clone(),
+                provider: script.clone(),
+                runs: runs.clone(),
+                events: log.clone(),
+            },
+            &conversation.id,
+            "Hold",
+        )
+        .unwrap();
+        let start = Instant::now();
+        while !script.started.load(Ordering::SeqCst) {
+            assert!(
+                start.elapsed() < Duration::from_secs(2),
+                "stream did not start"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let error = send(
+            ChatContext {
+                db: temp.shared(),
+                secrets,
+                provider: script,
+                runs: runs.clone(),
+                events: log.clone(),
+            },
+            &conversation.id,
+            "Again",
+        )
+        .unwrap_err();
+        assert_eq!(error, AppError::Busy);
+        runs.cancel(&conversation.id).unwrap();
+        let assistant =
+            wait_until_settled(temp.db(), &conversation.id, &first.assistant_message_id);
+        assert_eq!(assistant.status, "cancelled");
+        assert_eq!(assistant.content, "Hi");
+        assert_eq!(assistant.error_code.as_deref(), Some("CANCELLED"));
+        let users = temp
+            .db()
+            .list_messages(&conversation.id, None, None)
+            .unwrap()
+            .items
+            .into_iter()
+            .filter(|message| message.role == "user")
+            .count();
+        assert_eq!(users, 1);
+        assert!(log.joined().contains("cancelled:"));
+        assert!(!log.joined().contains(FIXTURE));
+    }
+
+    #[test]
+    fn missing_key_model_and_blank_text_store_nothing() {
+        let temp = TempDb::open();
+        let conversation = conversation(&temp);
+        let provider = std::sync::Arc::new(Script {
+            seen: std::sync::Mutex::new(Vec::new()),
+            mode: Mode::Words(vec!["nope".to_string()]),
+            started: AtomicBool::new(false),
+        });
+        let events = std::sync::Arc::new(Log::default());
+        let empty_secrets: std::sync::Arc<dyn SecretStore> =
+            std::sync::Arc::new(MemoryStore::default());
+        let error = send(
+            ChatContext {
+                db: temp.shared(),
+                secrets: empty_secrets,
+                provider: provider.clone(),
+                runs: ChatRuns::default(),
+                events: events.clone(),
+            },
+            &conversation.id,
+            "Hello",
+        )
+        .unwrap_err();
+        assert_eq!(error, AppError::InvalidConfig);
+        assert!(
+            temp.db()
+                .list_messages(&conversation.id, None, None)
+                .unwrap()
+                .items
+                .is_empty()
+        );
+
+        let blank_model = temp
+            .db()
+            .insert_conversation(
+                Some("blank"),
+                "",
+                "2026-01-02T00:00:00.000Z",
+                "2026-01-02T00:00:00.000Z",
+            )
+            .unwrap();
+        assert_eq!(
+            send(
+                context(&temp, provider.clone(), events.clone()),
+                &blank_model.id,
+                "Hello",
+            )
+            .unwrap_err(),
+            AppError::InvalidConfig
+        );
+        assert_eq!(
+            send(context(&temp, provider, events), &conversation.id, "   ").unwrap_err(),
+            AppError::InvalidConfig
+        );
+        assert!(
+            temp.db()
+                .list_messages(&conversation.id, None, None)
+                .unwrap()
+                .items
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_leftover_stream_is_not_still_streaming_after_restart() {
+        let mut temp = TempDb::open();
+        let conversation = conversation(&temp);
+        temp.db()
+            .insert_message(&conversation.id, "user", "partial ask", "complete")
+            .unwrap();
+        temp.db()
+            .insert_message(&conversation.id, "assistant", "partial", "streaming")
+            .unwrap();
+        temp.reopen();
+        let page = temp
+            .db()
+            .list_messages(&conversation.id, None, None)
+            .unwrap();
+        let assistant = page
+            .items
+            .iter()
+            .find(|message| message.role == "assistant")
+            .unwrap();
+        assert_eq!(assistant.status, "failed");
+        assert_eq!(assistant.error_code.as_deref(), Some("INTERRUPTED"));
+        assert_eq!(
+            page.items
+                .iter()
+                .find(|message| message.role == "user")
+                .unwrap()
+                .content,
+            "partial ask"
+        );
+    }
+
+    fn conversation(temp: &TempDb) -> crate::db::Conversation {
+        temp.db()
+            .insert_conversation(
+                None,
+                "gpt-4o-mini",
+                "2026-01-01T00:00:00.000Z",
+                "2026-01-01T00:00:00.000Z",
+            )
+            .unwrap()
+    }
+
+    fn secrets() -> std::sync::Arc<dyn SecretStore> {
+        let secrets = MemoryStore::default();
+        secrets.set(OPENAI_ACCOUNT, FIXTURE).unwrap();
+        std::sync::Arc::new(secrets)
+    }
+
+    fn context(
+        temp: &TempDb,
+        provider: std::sync::Arc<Script>,
+        events: std::sync::Arc<Log>,
+    ) -> ChatContext {
+        ChatContext {
+            db: temp.shared(),
+            secrets: secrets(),
+            provider,
+            runs: ChatRuns::default(),
+            events,
+        }
+    }
+
+    fn wait_until_settled(
+        db: &Database,
+        conversation_id: &str,
+        message_id: &str,
+    ) -> crate::db::Message {
+        let start = Instant::now();
+        loop {
+            let message = message(db, conversation_id, message_id);
+            if message.status != "streaming" {
+                return message;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(3),
+                "stream did not finish"
+            );
+            std::thread::sleep(Duration::from_millis(15));
+        }
+    }
+
+    fn message(db: &Database, conversation_id: &str, message_id: &str) -> crate::db::Message {
+        db.list_messages(conversation_id, None, None)
+            .unwrap()
+            .items
+            .into_iter()
+            .find(|message| message.id == message_id)
+            .expect("message")
+    }
+
+    fn assert_file_omits_key(temp: &TempDb) {
+        let directory = temp.path().parent().expect("directory").to_path_buf();
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if !path.is_file() {
+                continue;
+            }
+            let bytes = std::fs::read(&path).unwrap();
+            let text = String::from_utf8_lossy(&bytes);
+            assert!(!text.contains(FIXTURE), "{}", path.display());
+        }
+    }
+}

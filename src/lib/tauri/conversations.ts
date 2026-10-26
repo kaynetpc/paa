@@ -15,3 +15,7 @@ export function listConversations(
 export function deleteConversation(id: string): Promise<void> {
   return invoke("conversation_delete", { id });
 }
+
+export function getConversation(id: string): Promise<Conversation> {
+  return invoke<Conversation>("conversation_get", { id });
+}
