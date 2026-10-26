@@ -4,13 +4,16 @@ import {
   deleteConversation,
   listConversations,
 } from "../../lib/tauri/conversations";
+import { appStatus } from "../../lib/tauri/app";
+import { providerStatus } from "../../lib/tauri/providers";
 import { hidePanel, quitApp } from "../../lib/tauri/shell";
 import type { Conversation } from "../../types/conversation";
+import { SetupScreen } from "./SetupScreen";
 
 export function PanelWindow() {
-  const [items, setItems] = useState<Conversation[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [view, setView] = useState<"loading" | "setup" | "home" | "error">("loading");
+  const [hasKey, setHasKey] = useState(false);
+  const [hint, setHint] = useState<string | null>(null);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -19,6 +22,53 @@ export function PanelWindow() {
       }
     }
     window.addEventListener("keydown", onKey);
+    let active = true;
+    Promise.all([appStatus(), providerStatus()])
+      .then(([app, provider]) => {
+        if (!active) {
+          return;
+        }
+        setHasKey(provider.hasKey);
+        setHint(provider.hint);
+        setView(app.setupComplete && provider.model ? "home" : "setup");
+      })
+      .catch(() => {
+        if (active) {
+          setView("error");
+        }
+      });
+    return () => {
+      active = false;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  return (
+    <section className="flex h-full flex-col bg-white text-neutral-900">
+      <header className="flex items-center justify-between border-b border-neutral-200 px-4 py-3">
+        <h1 className="text-sm font-medium">PAA</h1>
+        <button type="button" className="text-sm text-neutral-500" onClick={() => void quitApp()}>
+          Quit
+        </button>
+      </header>
+      {view === "loading" && <p className="px-4 py-4 text-sm text-neutral-500">Loading…</p>}
+      {view === "error" && (
+        <p className="px-4 py-4 text-sm text-neutral-500">PAA is still starting.</p>
+      )}
+      {view === "setup" && (
+        <SetupScreen hasKey={hasKey} hint={hint} onFinished={() => setView("home")} />
+      )}
+      {view === "home" && <ConversationList />}
+    </section>
+  );
+}
+
+function ConversationList() {
+  const [items, setItems] = useState<Conversation[]>([]);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+
+  useEffect(() => {
     let active = true;
     listConversations()
       .then((page) => {
@@ -36,7 +86,6 @@ export function PanelWindow() {
       });
     return () => {
       active = false;
-      window.removeEventListener("keydown", onKey);
     };
   }, []);
 
@@ -79,18 +128,12 @@ export function PanelWindow() {
   }
 
   return (
-    <section className="flex h-full flex-col bg-white text-neutral-900">
-      <header className="flex items-center justify-between border-b border-neutral-200 px-4 py-3">
-        <h1 className="text-sm font-medium">PAA</h1>
-        <div className="flex items-center gap-3">
-          <button type="button" className="text-sm" onClick={() => void create()}>
-            New
-          </button>
-          <button type="button" className="text-sm text-neutral-500" onClick={() => void quitApp()}>
-            Quit
-          </button>
-        </div>
-      </header>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex justify-end px-4 py-2">
+        <button type="button" className="text-sm" onClick={() => void create()}>
+          New
+        </button>
+      </div>
       <div className="min-h-0 flex-1 overflow-auto px-3 py-3">
         {status === "loading" && <p className="text-sm text-neutral-500">Loading conversations…</p>}
         {status === "error" && (
@@ -116,11 +159,15 @@ export function PanelWindow() {
           </ul>
         )}
         {status === "ready" && cursor && (
-          <button type="button" className="mt-2 px-2 text-sm text-neutral-500" onClick={() => void more()}>
+          <button
+            type="button"
+            className="mt-2 px-2 text-sm text-neutral-500"
+            onClick={() => void more()}
+          >
             More
           </button>
         )}
       </div>
-    </section>
+    </div>
   );
 }

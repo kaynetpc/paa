@@ -24,13 +24,15 @@ pub struct Conversation {
 
 impl Database {
     pub fn create_conversation(&self, title: Option<&str>) -> Result<Conversation, AppError> {
+        let model = self.provider_default_model(DEFAULT_PROVIDER_ID)?;
         let stamp = now();
-        self.insert_conversation(title, &stamp, &stamp)
+        self.insert_conversation(title, &model, &stamp, &stamp)
     }
 
     pub(crate) fn insert_conversation(
         &self,
         title: Option<&str>,
+        model: &str,
         created_at: &str,
         updated_at: &str,
     ) -> Result<Conversation, AppError> {
@@ -38,7 +40,7 @@ impl Database {
             id: new_id(),
             title: clean_title(title, true)?,
             provider_id: DEFAULT_PROVIDER_ID.to_string(),
-            model: String::new(),
+            model: model.to_string(),
             created_at: created_at.to_string(),
             updated_at: updated_at.to_string(),
         };
@@ -224,6 +226,7 @@ mod tests {
         temp.db()
             .insert_conversation(
                 Some(" oldest "),
+                "",
                 "2026-01-01T00:00:00.000Z",
                 "2026-01-01T00:00:00.000Z",
             )
@@ -231,6 +234,7 @@ mod tests {
         temp.db()
             .insert_conversation(
                 Some("middle"),
+                "",
                 "2026-01-02T00:00:00.000Z",
                 "2026-01-02T00:00:00.000Z",
             )
@@ -239,6 +243,7 @@ mod tests {
             .db()
             .insert_conversation(
                 Some("newest"),
+                "",
                 "2026-01-03T00:00:00.000Z",
                 "2026-01-03T00:00:00.000Z",
             )

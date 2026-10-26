@@ -1,6 +1,9 @@
 mod commands;
 mod db;
 mod error;
+mod keystore;
+mod providers;
+mod security;
 mod windows;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -12,6 +15,8 @@ pub fn run() {
         .plugin(windows::shortcut_plugin())
         .manage(windows::ShellMemory::default())
         .manage(db::DbGate::pending())
+        .manage(keystore::Secrets::production())
+        .manage(providers::ProviderRegistry::new())
         .invoke_handler(commands::handler())
         .setup(|app| {
             windows::start(app.handle())?;

@@ -1,6 +1,7 @@
 mod conversations;
 mod messages;
 mod migrations;
+mod providers;
 mod settings;
 
 use std::path::PathBuf;
@@ -156,7 +157,7 @@ fn open_and_publish(app: AppHandle) {
 
 fn sqlite_path(app: &AppHandle) -> Result<PathBuf, AppError> {
     let root = app.path().data_dir().map_err(|error| {
-        eprintln!("app data directory: {error}");
+        crate::security::record(&format!("app data directory: {error}"));
         AppError::Database
     })?;
     Ok(root.join("PAA").join("data").join("paa.sqlite"))
@@ -171,7 +172,7 @@ pub(crate) fn new_id() -> String {
 }
 
 pub(crate) fn db_err(error: rusqlite::Error) -> AppError {
-    eprintln!("sqlite: {error}");
+    crate::security::record(&format!("sqlite: {error}"));
     AppError::Database
 }
 
@@ -195,6 +196,10 @@ impl TempDb {
 
     pub(crate) fn db(&self) -> &Database {
         self.database.as_ref().expect("database")
+    }
+
+    pub(crate) fn path(&self) -> PathBuf {
+        self.dir.join("paa.sqlite")
     }
 
     pub(crate) fn reopen(&mut self) {
