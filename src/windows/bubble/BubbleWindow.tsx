@@ -1,37 +1,54 @@
-import { useEffect, useState } from "react";
-import { appStatus } from "../../lib/tauri/app";
-import type { AppStatus } from "../../types/app";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useRef, type PointerEvent } from "react";
+import { openPanel } from "../../lib/tauri/shell";
+
+const DRAG_THRESHOLD = 4;
 
 export function BubbleWindow() {
-  const [status, setStatus] = useState<AppStatus | null>(null);
+  const drag = useRef({ x: 0, y: 0, moved: false });
 
-  useEffect(() => {
-    let cancelled = false;
-    appStatus()
-      .then((value) => {
-        if (!cancelled) {
-          setStatus(value);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setStatus(null);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  function onPointerDown(event: PointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0) {
+      return;
+    }
+    drag.current = { x: event.screenX, y: event.screenY, moved: false };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function onPointerMove(event: PointerEvent<HTMLButtonElement>) {
+    if (event.buttons !== 1 || drag.current.moved) {
+      return;
+    }
+    const dx = Math.abs(event.screenX - drag.current.x);
+    const dy = Math.abs(event.screenY - drag.current.y);
+    if (dx < DRAG_THRESHOLD && dy < DRAG_THRESHOLD) {
+      return;
+    }
+    drag.current.moved = true;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    void getCurrentWindow().startDragging();
+  }
+
+  function onPointerUp() {
+    const moved = drag.current.moved;
+    drag.current.moved = false;
+    if (!moved) {
+      void openPanel();
+    }
+  }
 
   return (
-    <section className="grid h-full place-items-center p-6">
-      <div className="text-center">
-        <h1 className="text-lg font-medium">PAA</h1>
-        <p className="mt-1 text-sm text-neutral-500">Bubble</p>
-        {status ? (
-          <p className="mt-4 text-xs text-neutral-400">v{status.version}</p>
-        ) : null}
-      </div>
-    </section>
+    <button
+      type="button"
+      aria-label="Open PAA"
+      className="h-full w-full cursor-grab rounded-full bg-neutral-900 text-sm font-medium text-white active:cursor-grabbing"
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+    >
+      PAA
+    </button>
   );
 }

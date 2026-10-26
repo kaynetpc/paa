@@ -2,7 +2,7 @@
 
 Desktop shell for the personal AI assistant. Product docs live in `projects/paap`.
 
-This directory is the Phase 0 scaffold: a Tauri window, empty bubble and panel routes, and the command registration pattern. There is no provider client and no database yet.
+Phase 1 is the shell: a frameless always-on-top bubble, a panel that hides and is reused, a tray menu, and the `Ctrl+Shift+Space` shortcut.
 
 ```sh
 npm install

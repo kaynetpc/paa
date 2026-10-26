@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "panel",
+  "description": "Assistant panel. It can hide itself and quit.",
+  "windows": ["panel"],
+  "permissions": ["core:default"]
+}
