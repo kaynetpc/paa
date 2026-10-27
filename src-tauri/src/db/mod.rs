@@ -2,6 +2,7 @@ mod conversations;
 mod messages;
 mod migrations;
 mod profile;
+mod projects;
 mod providers;
 mod settings;
 
@@ -19,6 +20,7 @@ pub(crate) use conversations::DEFAULT_TITLE;
 pub use conversations::{Conversation, ModelChange};
 pub use messages::Message;
 pub use profile::{Profile, ProfileNote};
+pub use projects::{Project, ProjectPreview};
 pub use settings::{Settings, SettingsPatch};
 
 #[derive(Debug, Serialize)]

@@ -21,6 +21,8 @@ pub enum AppError {
     PaymentRequired,
     #[error("The configuration is invalid.")]
     InvalidConfig,
+    #[error("The project folder is not available.")]
+    ProjectUnavailable,
     #[error("A response is already being generated.")]
     Busy,
     #[error("The local database request failed.")]
@@ -46,6 +48,7 @@ impl AppError {
             "RATE_LIMIT" => Self::RateLimit,
             "PAYMENT_REQUIRED" => Self::PaymentRequired,
             "INVALID_CONFIG" => Self::InvalidConfig,
+            "PROJECT_UNAVAILABLE" => Self::ProjectUnavailable,
             "BUSY" => Self::Busy,
             "DATABASE" => Self::Database,
             "INTERRUPTED" => Self::Interrupted,
@@ -63,6 +66,7 @@ impl AppError {
             Self::RateLimit => "RATE_LIMIT",
             Self::PaymentRequired => "PAYMENT_REQUIRED",
             Self::InvalidConfig => "INVALID_CONFIG",
+            Self::ProjectUnavailable => "PROJECT_UNAVAILABLE",
             Self::Busy => "BUSY",
             Self::Database => "DATABASE",
             Self::Interrupted => "INTERRUPTED",
@@ -88,13 +92,14 @@ impl Serialize for AppError {
 mod tests {
     use super::AppError;
 
-    const VARIANTS: [AppError; 11] = [
+    const VARIANTS: [AppError; 12] = [
         AppError::InvalidKey,
         AppError::ProviderUnavailable,
         AppError::Network,
         AppError::RateLimit,
         AppError::PaymentRequired,
         AppError::InvalidConfig,
+        AppError::ProjectUnavailable,
         AppError::Busy,
         AppError::Database,
         AppError::Interrupted,
@@ -118,6 +123,7 @@ mod tests {
                 "RATE_LIMIT",
                 "PAYMENT_REQUIRED",
                 "INVALID_CONFIG",
+                "PROJECT_UNAVAILABLE",
                 "BUSY",
                 "DATABASE",
                 "INTERRUPTED",

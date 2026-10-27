@@ -20,10 +20,14 @@ pub struct Conversation {
     pub created_at: String,
     pub updated_at: String,
     pub use_profile: bool,
+    pub project_id: Option<String>,
+    pub project_name: Option<String>,
 }
 
-const CONVERSATION_COLUMNS: &str =
-    "id, title, provider_id, model, created_at, updated_at, use_profile";
+const CONVERSATION_COLUMNS: &str = "\
+c.id, c.title, c.provider_id, c.model, c.created_at, c.updated_at, c.use_profile, c.project_id, p.name";
+const CONVERSATION_FROM: &str = "\
+conversations c LEFT JOIN projects p ON p.id = c.project_id";
 
 impl Database {
     pub fn create_conversation(
@@ -57,6 +61,8 @@ impl Database {
             created_at: created_at.to_string(),
             updated_at: updated_at.to_string(),
             use_profile: true,
+            project_id: None,
+            project_name: None,
         };
         let conn = self.lock()?;
         conn.execute(
@@ -86,9 +92,9 @@ impl Database {
         let mut stmt = conn
             .prepare(&format!(
                 "SELECT {CONVERSATION_COLUMNS}
-                 FROM conversations
-                 WHERE (?1 IS NULL OR updated_at < ?1 OR (updated_at = ?1 AND id < ?2))
-                 ORDER BY updated_at DESC, id DESC
+                 FROM {CONVERSATION_FROM}
+                 WHERE (?1 IS NULL OR c.updated_at < ?1 OR (c.updated_at = ?1 AND c.id < ?2))
+                 ORDER BY c.updated_at DESC, c.id DESC
                  LIMIT ?3",
             ))
             .map_err(db_err)?;
@@ -109,7 +115,7 @@ impl Database {
         require_id(id)?;
         let conn = self.lock()?;
         conn.query_row(
-            &format!("SELECT {CONVERSATION_COLUMNS} FROM conversations WHERE id = ?1"),
+            &format!("SELECT {CONVERSATION_COLUMNS} FROM {CONVERSATION_FROM} WHERE c.id = ?1"),
             [id],
             map_conversation,
         )
@@ -295,6 +301,8 @@ fn map_conversation(row: &rusqlite::Row<'_>) -> rusqlite::Result<Conversation> {
         created_at: row.get(4)?,
         updated_at: row.get(5)?,
         use_profile: row.get::<_, i64>(6)? != 0,
+        project_id: row.get(7)?,
+        project_name: row.get(8)?,
     })
 }
 
@@ -360,7 +368,7 @@ fn clean_model(model: &str) -> Result<String, AppError> {
     }
 }
 
-fn require_id(id: &str) -> Result<(), AppError> {
+pub(crate) fn require_id(id: &str) -> Result<(), AppError> {
     if id.trim().is_empty() {
         Err(AppError::InvalidConfig)
     } else {

@@ -3,6 +3,7 @@ mod chat;
 mod conversations;
 mod ops;
 mod profile;
+mod projects;
 mod providers;
 mod settings;
 mod shell;
@@ -31,6 +32,12 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         conversations::conversation_touch,
         conversations::conversation_set_model,
         conversations::conversation_set_provider,
+        projects::conversation_set_project,
+        projects::project_list,
+        projects::project_create,
+        projects::project_delete,
+        projects::project_preview,
+        projects::project_choose_folder,
         conversations::model_change_list,
         conversations::message_list,
         chat::chat_send,

@@ -6,6 +6,8 @@ export type Conversation = {
   createdAt: string;
   updatedAt: string;
   useProfile: boolean;
+  projectId: string | null;
+  projectName: string | null;
 };
 
 export type ModelChange = {

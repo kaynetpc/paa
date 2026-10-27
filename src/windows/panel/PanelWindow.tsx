@@ -262,6 +262,7 @@ export function PanelWindow() {
           onUseProfile={(useProfile) =>
             setChat((current) => (current ? { ...current, useProfile } : current))
           }
+          onProject={setChat}
         />
       )}
       {view === "home" && !chat && (
@@ -428,6 +429,7 @@ function ConversationList({
                             </span>
                             <span className="paa-meta mt-0.5 block truncate">
                               {item.useProfile ? "Profile on" : "Profile off"}
+                              {item.projectName ? ` · ${item.projectName}` : ""}
                               {item.model ? ` · ${providerLabel(item.providerId)} · ${item.model}` : ""}
                             </span>
                           </button>

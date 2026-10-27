@@ -5,6 +5,7 @@ mod db;
 mod error;
 mod keystore;
 mod profile_source;
+mod projects;
 mod providers;
 mod security;
 mod windows;
@@ -12,6 +13,7 @@ mod windows;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             windows::focus_running(app);
         }))

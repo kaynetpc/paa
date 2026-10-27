@@ -5,6 +5,7 @@ const ERROR_TEXT: Record<string, string> = {
   RATE_LIMIT: "The provider is rate limiting requests.",
   PAYMENT_REQUIRED: "The provider account needs credits for this request.",
   INVALID_CONFIG: "The configuration is invalid.",
+  PROJECT_UNAVAILABLE: "The project folder is not available.",
   BUSY: "A response is already being generated.",
   DATABASE: "The local database request failed.",
   INTERRUPTED: "The response was interrupted.",
@@ -17,6 +18,7 @@ const ERROR_HEADLINE: Record<string, string> = {
   INVALID_KEY: "The key was not accepted",
   RATE_LIMIT: "Rate limit reached",
   NETWORK: "Can't reach the provider",
+  PROJECT_UNAVAILABLE: "The project folder is not available",
   PROVIDER_UNAVAILABLE: "The provider is having trouble",
 };
 

@@ -30,6 +30,7 @@ import { Listbox } from "../../ui/Listbox";
 import { Switch } from "../../ui/Switch";
 import { IconLock, IconPencil, IconSend, IconStop } from "../icons";
 import { field, hint } from "./controls";
+import { ProjectControl } from "./ProjectControl";
 import { MarkdownView } from "./MarkdownView";
 
 type ProfileProposalCard = {
@@ -48,6 +49,7 @@ type ChatScreenProps = {
   onModel: (model: string) => void;
   onProvider: (providerId: string, model: string) => void;
   onUseProfile: (useProfile: boolean) => void;
+  onProject: (conversation: Conversation) => void;
 };
 
 const CONSOLE_URL: Record<string, string> = {
@@ -62,6 +64,7 @@ export function ChatScreen({
   onModel,
   onProvider,
   onUseProfile,
+  onProject,
 }: ChatScreenProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [changes, setChanges] = useState<ModelChange[]>([]);
@@ -492,11 +495,12 @@ export function ChatScreen({
               </span>
             </button>
             {!conversation.useProfile && <Chip>Profile off</Chip>}
+            {conversation.projectName && <Chip>{conversation.projectName}</Chip>}
           </div>
         </div>
         {pickerOpen && (
           <div
-            className="paa-popover absolute inset-x-3 top-full z-20 mt-1 flex max-h-80 flex-col gap-3 p-3"
+            className="paa-popover absolute inset-x-3 top-full z-30 mt-1 flex max-h-64 flex-col gap-3 overflow-y-auto overscroll-contain p-3"
             role="dialog"
             aria-label="Model and provider"
           >
@@ -510,7 +514,6 @@ export function ChatScreen({
               onChange={(id) => void chooseProvider(id)}
             />
             <ModelMenu
-              embedded
               model={conversation.model}
               models={modelOptions(models, conversation.model)}
               disabled={streaming || pending || switching}
@@ -526,6 +529,11 @@ export function ChatScreen({
                   : "This chat leaves your profile out."
               }
               onChange={(next) => void toggleProfile(next)}
+            />
+            <ProjectControl
+              conversation={conversation}
+              disabled={streaming || pending || switching}
+              onChange={onProject}
             />
             {!hasKey && (
               <p className={hint}>Save a key for {providerName} in Settings first.</p>
