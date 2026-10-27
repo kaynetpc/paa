@@ -30,6 +30,7 @@ fn main() {
             "message_list",
             "chat_send",
             "chat_cancel",
+            "speech_transcribe",
             "storage_info",
             "diagnostics_info",
             "profile_get",

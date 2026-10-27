@@ -7,6 +7,7 @@ mod projects;
 mod providers;
 mod settings;
 mod shell;
+mod speech;
 
 use tauri::ipc::Invoke;
 
@@ -42,6 +43,7 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         conversations::message_list,
         chat::chat_send,
         chat::chat_cancel,
+        speech::speech_transcribe,
         ops::storage_info,
         ops::diagnostics_info,
         profile::profile_get,

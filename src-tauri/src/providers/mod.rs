@@ -2,6 +2,7 @@ mod claude;
 mod gemini;
 mod openai;
 mod service;
+mod speech;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -74,6 +75,20 @@ pub trait AiProvider: Send + Sync {
         sink: &mut dyn StreamSink,
         cancel: &CancelToken,
     ) -> Result<Usage, AppError>;
+
+    fn can_transcribe(&self) -> bool {
+        false
+    }
+
+    fn transcribe(
+        &self,
+        _key: &str,
+        _audio: &[u8],
+        _mime: &str,
+        _cancel: &CancelToken,
+    ) -> Result<String, AppError> {
+        Err(AppError::SpeechUnsupported)
+    }
 }
 
 pub struct ProviderRegistry {

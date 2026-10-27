@@ -6,6 +6,7 @@ const ERROR_TEXT: Record<string, string> = {
   PAYMENT_REQUIRED: "The provider account needs credits for this request.",
   INVALID_CONFIG: "The configuration is invalid.",
   PROJECT_UNAVAILABLE: "The project folder is not available.",
+  SPEECH_UNSUPPORTED: "This provider cannot transcribe speech.",
   BUSY: "A response is already being generated.",
   DATABASE: "The local database request failed.",
   INTERRUPTED: "The response was interrupted.",

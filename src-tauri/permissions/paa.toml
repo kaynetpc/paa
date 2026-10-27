@@ -35,6 +35,7 @@ permissions = [
   "allow-message-list",
   "allow-chat-send",
   "allow-chat-cancel",
+  "allow-speech-transcribe",
   "allow-storage-info",
   "allow-diagnostics-info",
   "allow-profile-get",

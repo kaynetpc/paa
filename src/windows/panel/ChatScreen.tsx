@@ -1,6 +1,14 @@
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { errorHeadline, errorMessage, errorOffersRetry, messageError } from "../../lib/error-message";
+import {
+  bytesToBase64,
+  canTranscribe,
+  speakReply,
+  stopSpeech,
+  systemSpeaker,
+  utteranceToSend,
+} from "../../lib/speech";
 import {
   chatCancel,
   chatSend,
@@ -17,6 +25,7 @@ import {
 } from "../../lib/tauri/conversations";
 import { addProfileNote, applyProfileProposal } from "../../lib/tauri/profile";
 import { listProviderModels, providerCatalog, providerLabel, providerStatus } from "../../lib/tauri/providers";
+import { transcribeSpeech } from "../../lib/tauri/speech";
 import { openExternal } from "../../lib/tauri/shell";
 import type { Conversation, ModelChange } from "../../types/conversation";
 import type { ModelInfo, ProviderChoice } from "../../types/provider";
@@ -39,6 +48,14 @@ type ProfileProposalCard = {
   email: string;
   about: string;
   cv: string;
+};
+
+type TalkSession = {
+  stream: MediaStream;
+  recorder: MediaRecorder;
+  chunks: Blob[];
+  discard: boolean;
+  stopping: boolean;
 };
 
 type ChatScreenProps = {
@@ -93,6 +110,13 @@ export function ChatScreen({
   const skipTitleSave = useRef(false);
   const titleSave = useRef(false);
   const streaming = messages.some((message) => message.status === "streaming");
+  const talkRef = useRef<TalkSession | null>(null);
+  const talkGeneration = useRef(0);
+  const discardRef = useRef(false);
+  const voiceReply = useRef(false);
+  const spoken = useRef("");
+  const [listening, setListening] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
 
   useEffect(() => {
     onStreaming?.(streaming);
@@ -145,6 +169,9 @@ export function ChatScreen({
     void Promise.all([
       listen<ChatDelta>("chat://delta", (event) => {
         const { assistantMessageId, text } = event.payload;
+        if (voiceReply.current) {
+          spoken.current += text;
+        }
         setMessages((current) =>
           current.map((message) =>
             message.id === assistantMessageId
@@ -154,12 +181,23 @@ export function ChatScreen({
         );
       }),
       listen("chat://done", () => {
+        if (voiceReply.current) {
+          speakReply(spoken.current, systemSpeaker());
+          voiceReply.current = false;
+          spoken.current = "";
+        }
         reload();
       }),
       listen("chat://error", () => {
+        voiceReply.current = false;
+        spoken.current = "";
+        stopSpeech(systemSpeaker());
         reload();
       }),
       listen("chat://cancelled", () => {
+        voiceReply.current = false;
+        spoken.current = "";
+        stopSpeech(systemSpeaker());
         reload();
       }),
       listen<ProfileProposalCard>("profile://proposal", (event) => {
@@ -430,10 +468,121 @@ export function ChatScreen({
   }
 
   async function stop() {
+    discardRef.current = true;
+    if (talkRef.current) {
+      talkRef.current.discard = true;
+    }
+    endTalk();
+    stopSpeech(systemSpeaker());
+    voiceReply.current = false;
+    spoken.current = "";
     try {
       await chatCancel(conversation.id);
     } catch (cause) {
       setError(errorMessage(cause));
+    }
+  }
+
+  async function beginTalk(event: PointerEvent<HTMLButtonElement>) {
+    if (listening || transcribing || streaming || pending) {
+      return;
+    }
+    if (!canTranscribe(conversation.providerId)) {
+      setError("Switch to OpenAI or Groq to use the microphone.");
+      return;
+    }
+    event.currentTarget.setPointerCapture(event.pointerId);
+    discardRef.current = false;
+    const generation = talkGeneration.current + 1;
+    talkGeneration.current = generation;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (discardRef.current || talkGeneration.current !== generation) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      const recorder = new MediaRecorder(stream);
+      const session: TalkSession = {
+        stream,
+        recorder,
+        chunks: [],
+        discard: false,
+        stopping: false,
+      };
+      recorder.ondataavailable = (item) => {
+        if (item.data.size > 0) {
+          session.chunks.push(item.data);
+        }
+      };
+      recorder.start(250);
+      talkRef.current = session;
+      setListening(true);
+      window.setTimeout(() => {
+        if (talkGeneration.current === generation) {
+          endTalk();
+        }
+      }, 60_000);
+    } catch {
+      setError("The microphone is not available.");
+    }
+  }
+
+  function endTalk() {
+    const session = talkRef.current;
+    if (!session || session.stopping) {
+      return;
+    }
+    session.stopping = true;
+    setListening(false);
+    const finish = () => {
+      session.stream.getTracks().forEach((track) => track.stop());
+      if (talkRef.current === session) {
+        talkRef.current = null;
+      }
+      if (session.discard || discardRef.current) {
+        return;
+      }
+      const blob = new Blob(session.chunks, { type: session.recorder.mimeType || "audio/webm" });
+      void sendUtterance(blob);
+    };
+    session.recorder.onstop = finish;
+    if (session.recorder.state === "inactive") {
+      finish();
+    } else {
+      session.recorder.stop();
+    }
+  }
+
+  async function sendUtterance(blob: Blob) {
+    setTranscribing(true);
+    setError("");
+    try {
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      if (bytes.length === 0 || discardRef.current) {
+        return;
+      }
+      const text = await transcribeSpeech(
+        conversation.id,
+        bytesToBase64(bytes),
+        blob.type || "audio/webm",
+      );
+      const body = utteranceToSend(text, discardRef.current);
+      if (!body) {
+        if (!discardRef.current) {
+          setError("No speech was heard.");
+        }
+        return;
+      }
+      voiceReply.current = true;
+      spoken.current = "";
+      stickRef.current = true;
+      setShowJump(false);
+      await sendText(body, false);
+    } catch (cause) {
+      voiceReply.current = false;
+      setError(errorMessage(cause));
+    } finally {
+      setTranscribing(false);
     }
   }
 
@@ -676,20 +825,37 @@ export function ChatScreen({
           }}
           onKeyDown={onKeyDown}
         />
-        {streaming ? (
+        {listening ? (
+          <Button onClick={() => endTalk()}>Done</Button>
+        ) : streaming || transcribing ? (
           <Button variant="secondary" onClick={() => void stop()}>
             <IconStop />
             Stop
           </Button>
         ) : (
-          <Button type="submit" disabled={pending || draft.trim() === ""}>
-            <IconSend />
-            Send
-          </Button>
+          <>
+            <Button
+              variant="secondary"
+              disabled={pending || !hasKey}
+              onPointerDown={(event) => void beginTalk(event)}
+            >
+              Hold to talk
+            </Button>
+            <Button type="submit" disabled={pending || draft.trim() === ""}>
+              <IconSend />
+              Send
+            </Button>
+          </>
         )}
       </form>
       <p className="paa-meta mx-auto flex w-full max-w-[720px] flex-wrap items-center gap-x-2 gap-y-1 px-4 pb-3">
-        <span>Enter to send. Shift+Enter for a new line.</span>
+        <span>
+          {listening
+            ? "Listening. Click Done when you finish."
+            : transcribing
+              ? "Transcribing…"
+              : "Enter to send. Shift+Enter for a new line."}
+        </span>
         <span className="inline-flex items-center gap-1" title="Sent when you press Send.">
           <IconLock />
           Sent to {providerName}

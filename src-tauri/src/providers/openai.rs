@@ -6,6 +6,7 @@ use zeroize::Zeroize;
 
 use crate::error::AppError;
 
+use super::speech::{audio_form, filename_for, parse_transcript};
 use super::{AiProvider, CancelToken, ChatRequest, ChatTurn, ModelInfo, StreamSink, Usage};
 
 const OPENAI_ROOT: &str = "https://api.openai.com/v1";
@@ -53,6 +54,16 @@ impl OpenAiProvider {
     }
 
     #[cfg(test)]
+    pub(crate) fn groq_with_base(base: &str) -> Self {
+        assert!(
+            base.starts_with("http://127.0.0.1:"),
+            "refusing a non-local provider host"
+        );
+        let root = format!("{}/v1", base.trim_end_matches('/'));
+        Self::named("groq", &root, &[], Duration::from_secs(5))
+    }
+
+    #[cfg(test)]
     pub(crate) fn with_base(base: &str) -> Self {
         assert!(
             base.starts_with("http://127.0.0.1:") || base.starts_with("https://api.openai.com"),
@@ -93,6 +104,35 @@ impl OpenAiProvider {
             Err(ureq::Error::Status(status, response)) => {
                 let _body = response.into_string();
                 Ok(status)
+            }
+            Err(ureq::Error::Transport(_)) => Err(AppError::Network),
+        }
+    }
+
+    fn post_audio(&self, key: &str, mime: &str, audio: &[u8]) -> Result<String, AppError> {
+        let model = if self.id == "groq" {
+            "whisper-large-v3-turbo"
+        } else {
+            "whisper-1"
+        };
+        let body = audio_form("paaSpeechBoundary", model, filename_for(mime), mime, audio);
+        let mut authorization = format!("Bearer {key}");
+        let url = format!("{}/audio/transcriptions", self.root);
+        let request = self
+            .authorize(self.agent.post(&url), &authorization)
+            .set("Content-Type", "multipart/form-data; boundary=paaSpeechBoundary");
+        let result = request.send_bytes(&body);
+        authorization.zeroize();
+        match result {
+            Ok(response) => {
+                let text = response
+                    .into_string()
+                    .map_err(|_| AppError::ProviderUnavailable)?;
+                parse_transcript(&text)
+            }
+            Err(ureq::Error::Status(status, response)) => {
+                let _body = response.into_string();
+                Err(map_status(self.id, status))
             }
             Err(ureq::Error::Transport(_)) => Err(AppError::Network),
         }
@@ -157,6 +197,33 @@ impl AiProvider for OpenAiProvider {
             sink,
             cancel,
         ))
+    }
+
+    fn can_transcribe(&self) -> bool {
+        self.id == "openai" || self.id == "groq"
+    }
+
+    fn transcribe(
+        &self,
+        key: &str,
+        audio: &[u8],
+        mime: &str,
+        cancel: &CancelToken,
+    ) -> Result<String, AppError> {
+        if !self.can_transcribe() {
+            return Err(AppError::SpeechUnsupported);
+        }
+        if cancel.is_cancelled() {
+            return Err(AppError::Cancelled);
+        }
+        if audio.is_empty() {
+            return Err(AppError::InvalidConfig);
+        }
+        let text = self.post_audio(key, mime, audio)?;
+        if cancel.is_cancelled() {
+            return Err(AppError::Cancelled);
+        }
+        Ok(text)
     }
 }
 
@@ -560,6 +627,93 @@ data: [DONE]\n\n";
                 cancel.cancel();
             }
         }
+    }
+
+    #[test]
+    fn a_clip_is_transcribed_and_not_written() {
+        let marker = b"RIFF-CLIP-MARKER";
+        let stray = std::env::temp_dir().join(format!("paa-speech-{}", std::process::id()));
+        let _ = std::fs::remove_file(&stray);
+        let (base, seen) = serve_capture(200, r#"{"text":" what is the launch code "}"#);
+        let text = OpenAiProvider::with_base(&base)
+            .transcribe(FIXTURE, marker, "audio/webm", &CancelToken::new())
+            .unwrap();
+        assert_eq!(text, "what is the launch code");
+        let body = seen.lock().unwrap().clone();
+        assert!(body.windows(marker.len()).any(|window| window == marker));
+        assert!(String::from_utf8_lossy(&body).contains("whisper-1"));
+        assert!(!stray.exists());
+    }
+
+    #[test]
+    fn groq_names_its_transcription_model() {
+        let (base, seen) = serve_capture(200, r#"{"text":"hello"}"#);
+        let text = OpenAiProvider::groq_with_base(&base)
+            .transcribe(FIXTURE, b"abc", "audio/webm", &CancelToken::new())
+            .unwrap();
+        assert_eq!(text, "hello");
+        let body = seen.lock().unwrap().clone();
+        assert!(String::from_utf8_lossy(&body).contains("whisper-large-v3-turbo"));
+    }
+
+    #[test]
+    fn a_rejected_transcription_returns_no_text() {
+        let base = serve(401, r#"{"error":{"message":"bad key"}}"#);
+        let error = OpenAiProvider::with_base(&base)
+            .transcribe(FIXTURE, b"abc", "audio/webm", &CancelToken::new())
+            .unwrap_err();
+        assert_eq!(error, AppError::InvalidKey);
+    }
+
+    #[test]
+    fn a_cancelled_transcription_does_not_call_the_provider() {
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        let started = std::time::Instant::now();
+        let error = OpenAiProvider::with_base("http://127.0.0.1:1")
+            .transcribe(FIXTURE, b"abc", "audio/webm", &cancel)
+            .unwrap_err();
+        assert_eq!(error, AppError::Cancelled);
+        assert!(started.elapsed().as_millis() < 500);
+    }
+
+    #[test]
+    fn providers_without_speech_refuse_before_a_request() {
+        let error = OpenAiProvider::openrouter()
+            .transcribe(FIXTURE, b"abc", "audio/webm", &CancelToken::new())
+            .unwrap_err();
+        assert_eq!(error, AppError::SpeechUnsupported);
+        let error = crate::providers::GeminiProvider::new()
+            .transcribe(FIXTURE, b"abc", "audio/webm", &CancelToken::new())
+            .unwrap_err();
+        assert_eq!(error, AppError::SpeechUnsupported);
+    }
+
+    fn serve_capture(status: u16, body: &str) -> (String, std::sync::Arc<std::sync::Mutex<Vec<u8>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let captured = std::sync::Arc::clone(&seen);
+        let body = body.to_string();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_millis(200)));
+            let mut incoming = Vec::new();
+            let mut buffer = [0_u8; 2048];
+            loop {
+                match stream.read(&mut buffer) {
+                    Ok(0) | Err(_) => break,
+                    Ok(count) => incoming.extend_from_slice(&buffer[..count]),
+                }
+            }
+            *captured.lock().unwrap() = incoming;
+            let response = format!(
+                "HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(response.as_bytes());
+        });
+        (format!("http://{address}"), seen)
     }
 
     fn serve(status: u16, body: &str) -> String {

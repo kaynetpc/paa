@@ -23,6 +23,8 @@ pub enum AppError {
     InvalidConfig,
     #[error("The project folder is not available.")]
     ProjectUnavailable,
+    #[error("This provider cannot transcribe speech.")]
+    SpeechUnsupported,
     #[error("A response is already being generated.")]
     Busy,
     #[error("The local database request failed.")]
@@ -49,6 +51,7 @@ impl AppError {
             "PAYMENT_REQUIRED" => Self::PaymentRequired,
             "INVALID_CONFIG" => Self::InvalidConfig,
             "PROJECT_UNAVAILABLE" => Self::ProjectUnavailable,
+            "SPEECH_UNSUPPORTED" => Self::SpeechUnsupported,
             "BUSY" => Self::Busy,
             "DATABASE" => Self::Database,
             "INTERRUPTED" => Self::Interrupted,
@@ -67,6 +70,7 @@ impl AppError {
             Self::PaymentRequired => "PAYMENT_REQUIRED",
             Self::InvalidConfig => "INVALID_CONFIG",
             Self::ProjectUnavailable => "PROJECT_UNAVAILABLE",
+            Self::SpeechUnsupported => "SPEECH_UNSUPPORTED",
             Self::Busy => "BUSY",
             Self::Database => "DATABASE",
             Self::Interrupted => "INTERRUPTED",
@@ -92,7 +96,7 @@ impl Serialize for AppError {
 mod tests {
     use super::AppError;
 
-    const VARIANTS: [AppError; 12] = [
+    const VARIANTS: [AppError; 13] = [
         AppError::InvalidKey,
         AppError::ProviderUnavailable,
         AppError::Network,
@@ -100,6 +104,7 @@ mod tests {
         AppError::PaymentRequired,
         AppError::InvalidConfig,
         AppError::ProjectUnavailable,
+        AppError::SpeechUnsupported,
         AppError::Busy,
         AppError::Database,
         AppError::Interrupted,
@@ -124,6 +129,7 @@ mod tests {
                 "PAYMENT_REQUIRED",
                 "INVALID_CONFIG",
                 "PROJECT_UNAVAILABLE",
+                "SPEECH_UNSUPPORTED",
                 "BUSY",
                 "DATABASE",
                 "INTERRUPTED",
