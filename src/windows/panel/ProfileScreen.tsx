@@ -21,9 +21,8 @@ import {
 import type { ProfileNote } from "../../types/profile";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
+import { Card } from "../../ui/Card";
 import { Field } from "../../ui/Field";
-import { IconButton } from "../../ui/IconButton";
-import { IconBack } from "../icons";
 import { button, hint } from "./controls";
 
 const DOCUMENTS = [
@@ -37,11 +36,9 @@ type DocumentDraft = {
   body: string;
 };
 
-type ProfileScreenProps = {
-  onBack: () => void;
-};
+const emptyDraft = (): DocumentDraft => ({ title: "", body: "" });
 
-export function ProfileScreen({ onBack }: ProfileScreenProps) {
+export function ProfileScreen() {
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
@@ -158,7 +155,7 @@ export function ProfileScreen({ onBack }: ProfileScreenProps) {
   }
 
   async function saveDocument(kind: string, label: string) {
-    const draft = documents[kind] ?? { title: "", body: "" };
+    const draft = documents[kind] ?? emptyDraft();
     const problems = validateDocument(draft.title, draft.body);
     const prefixed = prefixErrors(kind, problems);
     setFieldErrors((current) => ({ ...without(current, [`${kind}-title`, `${kind}-body`]), ...prefixed }));
@@ -229,13 +226,7 @@ export function ProfileScreen({ onBack }: ProfileScreenProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-2 border-b border-neutral-200 px-3 py-2">
-        <IconButton label="Back" onClick={onBack}>
-          <IconBack />
-        </IconButton>
-        <h2 className="text-sm font-medium">PAA profile</h2>
-      </div>
-      <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
+      <div className="min-h-0 flex-1 overflow-auto px-4 py-4">
         {status === "loading" && <p className="text-sm text-neutral-500">Loading profile…</p>}
         {status === "error" && <p className="text-sm text-neutral-500">The profile is unavailable.</p>}
         {status === "ready" && (
@@ -246,6 +237,7 @@ export function ProfileScreen({ onBack }: ProfileScreenProps) {
               is on in Settings. Each chat can turn it off. In a chat, say “update my PAA profile”
               and press Apply before anything is saved.
             </p>
+            <Card title="Basics">
             <Field
               label="Profile URL"
               value={profileUrl}
@@ -305,13 +297,18 @@ export function ProfileScreen({ onBack }: ProfileScreenProps) {
             >
               {busy === "profile" ? "Saving…" : "Save profile"}
             </Button>
+            </Card>
+            <Card title="Documents">
             {DOCUMENTS.map((document) => {
-              const draft = documents[document.kind] ?? { title: "", body: "" };
+              const draft = documents[document.kind] ?? emptyDraft();
               const titleError = fieldErrors[`${document.kind}-title`];
               const bodyError = fieldErrors[`${document.kind}-body`];
               return (
-                <section key={document.kind} className="flex flex-col gap-2">
-                  <h3 className="text-sm font-medium">{document.label}</h3>
+                <section key={document.kind} className="flex flex-col gap-2 border-t border-neutral-200 pt-3 first:border-t-0 first:pt-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-medium">{document.label}</h3>
+                    {draft.body.trim() ? <span className="paa-chip">Saved</span> : <span className="paa-chip">Empty</span>}
+                  </div>
                   <Field
                     label={`${document.label} title`}
                     hideLabel
@@ -381,8 +378,8 @@ export function ProfileScreen({ onBack }: ProfileScreenProps) {
                 </section>
               );
             })}
-            <section className="flex flex-col gap-2">
-              <h3 className="text-sm font-medium">Saved ideas</h3>
+            </Card>
+            <Card title="Saved ideas">
               <p className={hint}>Ideas from your chats. Chats that use the profile can see a short list.</p>
               <Field
                 label="Idea"
@@ -416,7 +413,7 @@ export function ProfileScreen({ onBack }: ProfileScreenProps) {
                   </li>
                 ))}
               </ul>
-            </section>
+            </Card>
           </div>
         )}
       </div>

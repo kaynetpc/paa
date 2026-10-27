@@ -24,6 +24,7 @@ body {
   line-height: 22px;
 }
 
+.paa-shell h1,
 .paa-shell h2,
 .paa-shell h2.text-sm {
   font-size: 16px;
@@ -309,7 +310,8 @@ body {
 .paa-switch:focus-visible,
 .paa-segment button:focus-visible,
 .paa-option:focus-visible,
-.paa-row:focus-visible {
+.paa-row:focus-visible,
+button.paa-chip:focus-visible {
   outline: 2px solid var(--paa-focus-ring);
   outline-offset: 2px;
 }
@@ -434,6 +436,7 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
   border: 1px solid var(--paa-border-default);
   border-radius: 999px;
   background: var(--paa-bg-raised);
@@ -441,6 +444,61 @@ body {
   color: var(--paa-text-secondary);
   font-size: 12px;
   line-height: 16px;
+}
+
+button.paa-chip {
+  min-height: 28px;
+  cursor: pointer;
+  color: var(--paa-text-primary);
+}
+
+button.paa-chip:hover:not(:disabled) {
+  background: var(--paa-bg-selected);
+}
+
+button.paa-chip:disabled {
+  color: var(--paa-text-disabled);
+  cursor: default;
+}
+
+.paa-dot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--paa-success);
+}
+
+.paa-dot-off {
+  background: var(--paa-text-disabled);
+}
+
+.paa-row-actions,
+.paa-message-actions {
+  opacity: 0;
+}
+
+.paa-row:hover .paa-row-actions,
+.paa-row:focus-within .paa-row-actions,
+.paa-message:hover .paa-message-actions,
+.paa-message:focus-within .paa-message-actions {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .paa-row-actions,
+  .paa-message-actions {
+    opacity: 1;
+  }
+}
+
+.paa-kicker {
+  color: var(--paa-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 16px;
+  text-transform: uppercase;
 }
 
 .paa-card {

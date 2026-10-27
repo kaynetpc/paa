@@ -1,6 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { errorMessage, messageError } from "../../lib/error-message";
+import { errorHeadline, errorMessage, errorOffersRetry, messageError } from "../../lib/error-message";
 import {
   chatCancel,
   chatSend,
@@ -17,14 +17,18 @@ import {
 } from "../../lib/tauri/conversations";
 import { addProfileNote, applyProfileProposal } from "../../lib/tauri/profile";
 import { listProviderModels, providerCatalog, providerLabel, providerStatus } from "../../lib/tauri/providers";
+import { openExternal } from "../../lib/tauri/shell";
 import type { Conversation, ModelChange } from "../../types/conversation";
 import type { ModelInfo, ProviderChoice } from "../../types/provider";
 import type { ChatMessage } from "../../types/message";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
+import { Chip } from "../../ui/Chip";
 import { Field } from "../../ui/Field";
 import { IconButton } from "../../ui/IconButton";
-import { IconBack, IconPencil, IconSend, IconStop } from "../icons";
+import { Listbox } from "../../ui/Listbox";
+import { Switch } from "../../ui/Switch";
+import { IconLock, IconPencil, IconSend, IconStop } from "../icons";
 import { field, hint } from "./controls";
 import { MarkdownView } from "./MarkdownView";
 
@@ -38,16 +42,22 @@ type ProfileProposalCard = {
 
 type ChatScreenProps = {
   conversation: Conversation;
-  onBack: () => void;
+  onStreaming?: (streaming: boolean) => void;
+  onOpenSettings?: () => void;
   onTitle: (title: string) => void;
   onModel: (model: string) => void;
   onProvider: (providerId: string, model: string) => void;
   onUseProfile: (useProfile: boolean) => void;
 };
 
+const CONSOLE_URL: Record<string, string> = {
+  anthropic: "https://platform.claude.com/settings/keys",
+};
+
 export function ChatScreen({
   conversation,
-  onBack,
+  onStreaming,
+  onOpenSettings,
   onTitle,
   onModel,
   onProvider,
@@ -70,10 +80,42 @@ export function ChatScreen({
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(conversation.title);
   const [titleBusy, setTitleBusy] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [hasKey, setHasKey] = useState(true);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [showJump, setShowJump] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const stickRef = useRef(true);
   const skipTitleSave = useRef(false);
   const titleSave = useRef(false);
   const streaming = messages.some((message) => message.status === "streaming");
+
+  useEffect(() => {
+    onStreaming?.(streaming);
+  }, [onStreaming, streaming]);
+
+  useEffect(() => {
+    return () => onStreaming?.(false);
+  }, [onStreaming]);
+
+  useEffect(() => {
+    let active = true;
+    providerStatus(conversation.providerId)
+      .then((status) => {
+        if (active) {
+          setHasKey(status.hasKey);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setHasKey(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [conversation.providerId]);
 
   useEffect(() => {
     let active = true;
@@ -168,8 +210,26 @@ export function ChatScreen({
   }, []);
 
   useEffect(() => {
+    if (!stickRef.current) {
+      return;
+    }
     endRef.current?.scrollIntoView({ block: "end" });
   }, [messages, changes]);
+
+  useEffect(() => {
+    if (!pickerOpen) {
+      return;
+    }
+    function onKey(event: globalThis.KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setPickerOpen(false);
+      }
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [pickerOpen]);
 
   async function earlier() {
     if (!cursor) {
@@ -218,6 +278,8 @@ export function ChatScreen({
   }
 
   function send() {
+    stickRef.current = true;
+    setShowJump(false);
     void sendText(draft, true);
   }
 
@@ -379,13 +441,14 @@ export function ChatScreen({
     }
   }
 
+  const thread = threadItems(messages, changes);
+  const modelName = modelLabel(models, conversation.model);
+  const providerName = providerLabel(conversation.providerId);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="border-b border-neutral-200 px-3 py-2">
-        <div className="flex items-center gap-1">
-          <IconButton label="Back" onClick={onBack}>
-            <IconBack />
-          </IconButton>
+        <div className="flex flex-wrap items-center gap-2">
           {editingTitle ? (
             <form
               className="min-w-0 flex-1"
@@ -410,123 +473,169 @@ export function ChatScreen({
               <IconButton label="Rename chat" onClick={beginTitleEdit}>
                 <IconPencil />
               </IconButton>
-              <h2 className="truncate text-sm font-medium">{conversation.title}</h2>
+              <h2 className="truncate">{conversation.title}</h2>
             </div>
           )}
-        </div>
-        <div className="mt-2 flex flex-wrap items-start gap-x-2 gap-y-2 pl-1">
-          <label className="mt-1.5 w-36 shrink-0">
-            <span className="sr-only">Provider</span>
-            <select
-              className={`${field} w-full py-1 text-xs`}
-              aria-label="Provider"
-              value={conversation.providerId}
+          <div className="flex max-w-full items-center gap-1">
+            <button
+              type="button"
+              className="paa-chip"
+              aria-expanded={pickerOpen}
+              aria-haspopup="dialog"
               disabled={streaming || pending || switching}
-              onChange={(event) => void chooseProvider(event.target.value)}
+              onClick={() => setPickerOpen((current) => !current)}
             >
-              {providers.length === 0 && (
-                <option value={conversation.providerId}>{providerLabel(conversation.providerId)}</option>
-              )}
-              {providers.map((choice) => (
-                <option key={choice.id} value={choice.id}>
-                  {choice.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <ModelMenu
-            model={conversation.model}
-            models={modelOptions(models, conversation.model)}
-            disabled={streaming || pending || switching}
-            onSelect={(modelId) => void chooseModel(modelId)}
-          />
-          <label className="mt-1.5 flex shrink-0 items-center gap-1.5 text-xs text-neutral-600">
-            <input
-              type="checkbox"
-              className="h-3.5 w-3.5"
-              checked={conversation.useProfile}
-              disabled={profileBusy}
-              onChange={(event) => void toggleProfile(event.target.checked)}
-            />
-            Use PAA profile
-          </label>
+              <span className={hasKey ? "paa-dot" : "paa-dot paa-dot-off"} aria-hidden="true" />
+              <span className="truncate">
+                {modelName} · {providerName}
+                {hasKey ? "" : " · No key"}
+              </span>
+            </button>
+            {!conversation.useProfile && <Chip>Profile off</Chip>}
+          </div>
         </div>
-        {!conversation.useProfile && (
-          <p className={`${hint} mt-1 pl-1`}>This chat leaves your profile out.</p>
+        {pickerOpen && (
+          <div className="paa-popover mt-2 flex flex-col gap-3 p-3" role="dialog" aria-label="Model and provider">
+            <Listbox
+              label="Provider"
+              value={conversation.providerId}
+              options={(providers.length > 0
+                ? providers
+                : [{ id: conversation.providerId, name: providerName }]
+              ).map((choice) => ({ id: choice.id, label: choice.name }))}
+              onChange={(id) => void chooseProvider(id)}
+            />
+            <ModelMenu
+              model={conversation.model}
+              models={modelOptions(models, conversation.model)}
+              disabled={streaming || pending || switching}
+              onSelect={(modelId) => void chooseModel(modelId)}
+            />
+            <Switch
+              checked={conversation.useProfile}
+              disabled={profileBusy || streaming || pending}
+              label="Use PAA profile"
+              onChange={(next) => void toggleProfile(next)}
+            />
+            {!hasKey && (
+              <p className={hint}>Save a key for {providerName} in Settings first.</p>
+            )}
+          </div>
         )}
       </div>
-      <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
-        {status === "loading" && <p className="text-sm text-neutral-500">Loading messages…</p>}
-        {status === "error" && (
-          <p className="text-sm text-neutral-500">Messages are unavailable.</p>
-        )}
-        {status === "ready" && messages.length === 0 && (
-          <p className="text-sm text-neutral-500">Send a message to start.</p>
-        )}
-        {status === "ready" && cursor && (
-          <Button variant="quiet" className="mb-3" onClick={() => void earlier()}>
-            Earlier
-          </Button>
-        )}
-        <div className="flex flex-col gap-3">
-          {threadItems(messages, changes).map((item) =>
-            item.kind === "model" ? (
-              <p key={item.id} className="py-1 text-center text-xs text-neutral-500">
-                {item.model}
-                <span className="px-1">·</span>
-                {formatWhen(item.at)}
-              </p>
-            ) : (
-              <MessageView
-                key={item.message.id}
-                message={item.message}
-                saved={Boolean(savedIdeas[item.message.id])}
-                onSave={
-                  item.message.role === "user" && item.message.content
-                    ? () => void saveIdea(item.message.id, item.message.content)
-                    : undefined
-                }
-                onRetry={
-                  item.message.status === "failed" && !streaming && !pending
-                    ? () => {
-                        const text = previousUserText(messages, item.message.id);
-                        if (text) {
-                          void sendText(text, false);
+      <div className="relative min-h-0 flex-1">
+        <div
+          ref={scrollerRef}
+          className="h-full overflow-auto px-4 py-3"
+          onScroll={() => {
+            const node = scrollerRef.current;
+            if (!node) {
+              return;
+            }
+            const near = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+            stickRef.current = near;
+            setShowJump(!near);
+          }}
+        >
+          <div className="mx-auto flex w-full max-w-[720px] flex-col gap-3">
+            {status === "loading" && <p className="text-sm text-neutral-500">Loading messages…</p>}
+            {status === "error" && (
+              <p className="text-sm text-neutral-500">Messages are unavailable.</p>
+            )}
+            {status === "ready" && messages.length === 0 && (
+              <p className="text-sm text-neutral-500">Send a message to start.</p>
+            )}
+            {status === "ready" && cursor && (
+              <Button variant="quiet" className="self-center" onClick={() => void earlier()}>
+                Earlier
+              </Button>
+            )}
+            {thread.map((item, index) =>
+              item.kind === "model" ? (
+                <p key={item.id} className="py-1 text-center text-xs text-neutral-500">
+                  {item.model}
+                  <span className="px-1">·</span>
+                  {formatWhen(item.at)}
+                </p>
+              ) : (
+                <MessageView
+                  key={item.message.id}
+                  message={item.message}
+                  showMeta={senderVisible(thread, index)}
+                  saved={Boolean(savedIdeas[item.message.id])}
+                  copied={copiedId === item.message.id}
+                  providerId={conversation.providerId}
+                  onCopy={() => void copyMessage(item.message.content, item.message.id, setCopiedId)}
+                  onOpenSettings={onOpenSettings}
+                  onSwitchProvider={() => setPickerOpen(true)}
+                  onSave={
+                    item.message.role === "user" && item.message.content
+                      ? () => void saveIdea(item.message.id, item.message.content)
+                      : undefined
+                  }
+                  onRetry={
+                    item.message.status === "failed" &&
+                    errorOffersRetry(item.message.errorCode) &&
+                    !streaming &&
+                    !pending
+                      ? () => {
+                          stickRef.current = true;
+                          const text = previousUserText(messages, item.message.id);
+                          if (text) {
+                            void sendText(text, false);
+                          }
                         }
-                      }
-                    : undefined
-                }
-              />
-            ),
-          )}
+                      : undefined
+                  }
+                />
+              ),
+            )}
+            <div ref={endRef} />
+          </div>
         </div>
-        <div ref={endRef} />
+        {showJump && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center">
+            <Button
+              variant="secondary"
+              className="pointer-events-auto"
+              onClick={() => {
+                stickRef.current = true;
+                setShowJump(false);
+                endRef.current?.scrollIntoView({ block: "end" });
+              }}
+            >
+              Jump to latest
+            </Button>
+          </div>
+        )}
       </div>
       {error && (
-        <div className="px-4">
+        <div className="mx-auto w-full max-w-[720px] px-4">
           <Banner tone="danger">{error}</Banner>
         </div>
       )}
       {proposal && (
-        <div className="mx-4 mb-2 rounded-lg border border-neutral-200 px-3 py-2">
-          <p className="text-sm font-medium">Update PAA profile?</p>
-          {proposal.displayName && <p className="mt-1 text-sm">Name: {proposal.displayName}</p>}
-          {proposal.email && <p className="mt-1 text-sm">Email: {proposal.email}</p>}
-          {proposal.about && <p className="mt-1 whitespace-pre-wrap text-sm">About: {proposal.about}</p>}
-          {proposal.cv && (
-            <p className="mt-1 whitespace-pre-wrap text-sm">CV: {proposal.cv.slice(0, 180)}</p>
-          )}
-          <div className="mt-2 flex gap-2">
-            <Button onClick={() => void applyProposal()}>Apply</Button>
-            <Button variant="quiet" onClick={() => setProposal(null)}>
-              Not now
-            </Button>
+        <div className="mx-auto mb-2 w-full max-w-[720px] px-4">
+          <div className="rounded-lg border border-neutral-200 px-3 py-2">
+            <p className="text-sm font-medium">Update PAA profile?</p>
+            {proposal.displayName && <p className="mt-1 text-sm">Name: {proposal.displayName}</p>}
+            {proposal.email && <p className="mt-1 text-sm">Email: {proposal.email}</p>}
+            {proposal.about && <p className="mt-1 whitespace-pre-wrap text-sm">About: {proposal.about}</p>}
+            {proposal.cv && (
+              <p className="mt-1 whitespace-pre-wrap text-sm">CV: {proposal.cv.slice(0, 180)}</p>
+            )}
+            <div className="mt-2 flex gap-2">
+              <Button onClick={() => void applyProposal()}>Apply</Button>
+              <Button variant="quiet" onClick={() => setProposal(null)}>
+                Not now
+              </Button>
+            </div>
           </div>
         </div>
       )}
-      {proposalNotice && <p className={`${hint} px-4`}>{proposalNotice}</p>}
+      {proposalNotice && <p className={`${hint} mx-auto w-full max-w-[720px] px-4`}>{proposalNotice}</p>}
       <form
-        className="flex items-end gap-2 border-t border-neutral-200 px-4 py-3"
+        className="mx-auto flex w-full max-w-[720px] items-end gap-2 border-t border-neutral-200 px-4 py-3"
         onSubmit={(event) => {
           event.preventDefault();
           void send();
@@ -537,11 +646,16 @@ export function ChatScreen({
           hideLabel
           multiline
           shellClassName="min-w-0 flex-1"
-          className="min-h-16 resize-none"
+          className="max-h-36 min-h-16 resize-none"
           value={draft}
           placeholder="Message"
           disabled={streaming || pending}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            const box = event.currentTarget;
+            box.style.height = "auto";
+            box.style.height = `${Math.min(box.scrollHeight, 144)}px`;
+          }}
           onKeyDown={onKeyDown}
         />
         {streaming ? (
@@ -556,9 +670,12 @@ export function ChatScreen({
           </Button>
         )}
       </form>
-      <p className={`${hint} px-4 pb-3`}>
-        Enter to send. Shift+Enter for a new line. Messages are sent to{" "}
-        {providerLabel(conversation.providerId)} when you send them.
+      <p className="paa-meta mx-auto flex w-full max-w-[720px] flex-wrap items-center gap-x-2 gap-y-1 px-4 pb-3">
+        <span>Enter to send. Shift+Enter for a new line.</span>
+        <span className="inline-flex items-center gap-1" title="Sent when you press Send.">
+          <IconLock />
+          Sent to {providerName}
+        </span>
       </p>
     </div>
   );
@@ -566,29 +683,44 @@ export function ChatScreen({
 
 function MessageView({
   message,
+  showMeta,
   saved,
+  copied,
+  providerId,
+  onCopy,
+  onOpenSettings,
+  onSwitchProvider,
   onSave,
   onRetry,
 }: {
   message: ChatMessage;
+  showMeta: boolean;
   saved?: boolean;
+  copied?: boolean;
+  providerId: string;
+  onCopy: () => void;
+  onOpenSettings?: () => void;
+  onSwitchProvider: () => void;
   onSave?: () => void;
   onRetry?: () => void;
 }) {
   const mine = message.role === "user";
   const failed = message.status === "failed" ? messageError(message.errorCode) : "";
+  const consoleUrl = CONSOLE_URL[providerId];
   return (
-    <article className={mine ? "flex flex-col items-end gap-1" : "flex flex-col items-start gap-1"}>
-      <p className="px-1 text-xs text-neutral-500">
-        {mine ? "You" : "PAA"}
-        <span className="px-1">·</span>
-        {formatWhen(message.createdAt)}
-      </p>
+    <article className={`paa-message ${mine ? "flex flex-col items-end gap-1" : "flex w-full flex-col items-start gap-1"}`}>
+      {showMeta && (
+        <p className="px-1 text-xs text-neutral-500">
+          {mine ? "You" : "PAA"}
+          <span className="px-1">·</span>
+          {formatWhen(message.createdAt)}
+        </p>
+      )}
       <div
         className={
           mine
-            ? "max-w-[85%] rounded-2xl bg-neutral-900 px-3 py-2 text-sm text-white"
-            : "max-w-[90%] rounded-2xl bg-neutral-100 px-3 py-2 text-sm text-neutral-900"
+            ? "max-w-[85%] rounded-xl bg-neutral-900 px-3 py-2 text-sm text-white"
+            : "w-full rounded-xl bg-neutral-100 px-3 py-2 text-sm text-neutral-900"
         }
       >
         {message.role === "assistant" && shownReply(message.content) ? (
@@ -599,20 +731,85 @@ function MessageView({
           </p>
         )}
         {message.status === "cancelled" && <p className="mt-1 text-xs text-neutral-500">Stopped</p>}
-        {failed && <p className="mt-1 text-sm text-red-700">{failed}</p>}
-        {onRetry && (
-          <Button variant="secondary" className="mt-2" onClick={onRetry}>
-            Retry
+      </div>
+      {failed && (
+        <div className="w-full">
+          <Banner
+            tone="danger"
+            title={errorHeadline(message.errorCode)}
+            actions={
+              <>
+                {message.errorCode === "PAYMENT_REQUIRED" && consoleUrl && (
+                  <Button variant="secondary" onClick={() => void openExternal(consoleUrl)}>
+                    Open provider console
+                  </Button>
+                )}
+                {message.errorCode === "PAYMENT_REQUIRED" && (
+                  <Button variant="secondary" onClick={onSwitchProvider}>
+                    Switch provider
+                  </Button>
+                )}
+                {message.errorCode === "INVALID_KEY" && onOpenSettings && (
+                  <Button variant="secondary" onClick={onOpenSettings}>
+                    Open Settings
+                  </Button>
+                )}
+                {onRetry && (
+                  <Button variant="secondary" onClick={onRetry}>
+                    Retry
+                  </Button>
+                )}
+              </>
+            }
+          >
+            {failed}
+          </Banner>
+        </div>
+      )}
+      <div className="paa-message-actions flex gap-1">
+        {message.content && (
+          <Button variant="quiet" onClick={onCopy}>
+            {copied ? "Copied" : "Copy"}
+          </Button>
+        )}
+        {onSave && (
+          <Button variant="quiet" disabled={saved} onClick={onSave}>
+            {saved ? "Saved" : "Save idea"}
           </Button>
         )}
       </div>
-      {onSave && (
-        <Button variant="quiet" disabled={saved} onClick={onSave}>
-          {saved ? "Saved to profile" : "Save idea"}
-        </Button>
-      )}
     </article>
   );
+}
+
+function senderVisible(
+  items: ReturnType<typeof threadItems>,
+  index: number,
+): boolean {
+  const item = items[index];
+  if (!item || item.kind !== "message") {
+    return false;
+  }
+  const previous = items[index - 1];
+  return !previous || previous.kind !== "message" || previous.message.role !== item.message.role;
+}
+
+async function copyMessage(
+  text: string,
+  id: string,
+  setCopiedId: (id: string | null) => void,
+) {
+  const body = shownReply(text);
+  if (!body) {
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(body);
+    setCopiedId(id);
+    window.setTimeout(() => setCopiedId(null), 1500);
+  } catch {
+    setCopiedId(null);
+  }
 }
 
 function ModelMenu({

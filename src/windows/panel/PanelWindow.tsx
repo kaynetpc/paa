@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { applyAppearance } from "../../lib/appearance";
 import {
   createConversation,
@@ -8,20 +8,22 @@ import {
 import { appStatus } from "../../lib/tauri/app";
 import { providerLabel, providerStatus } from "../../lib/tauri/providers";
 import { settingsGet, settingsUpdate } from "../../lib/tauri/settings";
-import { exactTime, relativeTime } from "../../lib/relative-time";
+import { conversationBucket, conversationBuckets, exactTime, relativeTime } from "../../lib/relative-time";
 import { hidePanel, quitApp } from "../../lib/tauri/shell";
 import { defaultStoredTheme, parseStoredTheme, type StoredTheme } from "../../theme";
 import type { Conversation } from "../../types/conversation";
 import type { Appearance } from "../../types/settings";
 import { Button } from "../../ui/Button";
+import { EmptyState } from "../../ui/EmptyState";
+import { Field } from "../../ui/Field";
 import { IconButton } from "../../ui/IconButton";
-import { IconProfile, IconSettings, IconTrash, Mark } from "../icons";
+import { Menu } from "../../ui/Menu";
+import { IconBack, IconProfile, IconSettings, IconTrash, Mark } from "../icons";
 import { ChatScreen } from "./ChatScreen";
 import { ConfirmAction } from "./ConfirmAction";
 import { SettingsScreen } from "./SettingsScreen";
 import { ProfileScreen } from "./ProfileScreen";
 import { SetupScreen } from "./SetupScreen";
-import { ThemeBar } from "./ThemeBar";
 
 export function PanelWindow() {
   const [view, setView] = useState<"loading" | "setup" | "home" | "settings" | "profile" | "error">(
@@ -35,13 +37,29 @@ export function PanelWindow() {
   const [newChatUseProfile, setNewChatUseProfile] = useState(true);
   const [profileReturn, setProfileReturn] = useState<"home" | "settings">("home");
   const [themeColors, setThemeColors] = useState<StoredTheme>(defaultStoredTheme);
+  const [replying, setReplying] = useState(false);
+  const [confirmQuit, setConfirmQuit] = useState(false);
+  const confirmQuitRef = useRef(false);
   const colorSave = useRef<number | null>(null);
+  const reportStreaming = useCallback((value: boolean) => {
+    setReplying(value);
+  }, []);
+
+  useEffect(() => {
+    confirmQuitRef.current = confirmQuit;
+  }, [confirmQuit]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape" && !event.defaultPrevented) {
-        void hidePanel();
+      if (event.key !== "Escape" || event.defaultPrevented) {
+        return;
       }
+      if (confirmQuitRef.current) {
+        event.preventDefault();
+        setConfirmQuit(false);
+        return;
+      }
+      void hidePanel();
     }
     window.addEventListener("keydown", onKey);
     let active = true;
@@ -111,14 +129,53 @@ export function PanelWindow() {
     }, 200);
   }
 
+  const screenTitle =
+    view === "settings"
+      ? "Settings"
+      : view === "profile"
+        ? "Profile"
+        : view === "setup"
+          ? "Setup"
+          : view === "home" && chat
+            ? "Chat"
+            : view === "home"
+              ? "Chats"
+              : "PAA";
+  const showBack = view === "settings" || view === "profile" || (view === "home" && chat !== null);
+
+  function goBack() {
+    if (view === "profile") {
+      setView(profileReturn);
+      return;
+    }
+    if (view === "settings") {
+      setView("home");
+      return;
+    }
+    setChat(null);
+  }
+
+  function requestQuit() {
+    if (replying) {
+      setConfirmQuit(true);
+      return;
+    }
+    void quitApp();
+  }
+
   return (
     <section className="paa-shell flex h-full flex-col text-neutral-900">
-      <header className="flex items-center justify-between border-b border-neutral-200 px-4 py-3">
-        <div className="flex items-center gap-2">
-          <Mark className="h-6 w-6" />
-          <h1 className="text-sm font-medium">PAA</h1>
+      <header className="flex items-center justify-between gap-2 border-b border-neutral-200 px-3 py-2">
+        <div className="flex min-w-0 items-center gap-2">
+          {showBack && (
+            <IconButton label="Back" onClick={goBack}>
+              <IconBack />
+            </IconButton>
+          )}
+          <Mark className="h-6 w-6 shrink-0" />
+          <h1 className="truncate">{screenTitle}</h1>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           {view === "home" && (
             <IconButton
               label="Profile"
@@ -135,14 +192,26 @@ export function PanelWindow() {
               <IconSettings />
             </IconButton>
           )}
-          <Button variant="quiet" onClick={() => void hidePanel()}>
-            Hide
-          </Button>
-          <Button variant="quiet" onClick={() => void quitApp()}>
-            Quit
-          </Button>
+          <Menu
+            label="Window"
+            items={[
+              { id: "hide", label: "Hide", onSelect: () => void hidePanel() },
+              { id: "quit", label: "Quit", onSelect: requestQuit },
+            ]}
+          />
         </div>
       </header>
+      {confirmQuit && (
+        <div className="border-b border-neutral-200 px-3 py-2">
+          <ConfirmAction
+            message="A reply is still coming in. Quit anyway?"
+            confirmLabel="Quit"
+            danger
+            onConfirm={() => void quitApp()}
+            onCancel={() => setConfirmQuit(false)}
+          />
+        </div>
+      )}
       {view === "loading" && <p className="px-4 py-4 text-sm text-neutral-500">Loading…</p>}
       {view === "error" && (
         <p className="px-4 py-4 text-sm text-neutral-500">PAA is still starting.</p>
@@ -155,10 +224,11 @@ export function PanelWindow() {
           onFinished={() => setView("home")}
         />
       )}
-      {view === "profile" && <ProfileScreen onBack={() => setView(profileReturn)} />}
+      {view === "profile" && <ProfileScreen />}
       {view === "settings" && (
         <SettingsScreen
           appearance={appearance}
+          colors={themeColors}
           newChatUseProfile={newChatUseProfile}
           onNewChatUseProfile={setNewChatUseProfile}
           onOpenProfile={() => {
@@ -166,7 +236,7 @@ export function PanelWindow() {
             setView("profile");
           }}
           onAppearance={changeAppearance}
-          onBack={() => setView("home")}
+          onColors={changeColors}
           onKeyRemoved={() => {
             setHasKey(false);
             setHint(null);
@@ -178,7 +248,8 @@ export function PanelWindow() {
       {view === "home" && chat && (
         <ChatScreen
           conversation={chat}
-          onBack={() => setChat(null)}
+          onStreaming={reportStreaming}
+          onOpenSettings={() => setView("settings")}
           onTitle={(title) =>
             setChat((current) => (current ? { ...current, title } : current))
           }
@@ -194,38 +265,24 @@ export function PanelWindow() {
         />
       )}
       {view === "home" && !chat && (
-        <ConversationList
-          appearance={appearance}
-          colors={themeColors}
-          newChatUseProfile={newChatUseProfile}
-          onAppearance={changeAppearance}
-          onColors={changeColors}
-          onOpen={setChat}
-        />
+        <ConversationList newChatUseProfile={newChatUseProfile} onOpen={setChat} />
       )}
     </section>
   );
 }
 
 function ConversationList({
-  appearance,
-  colors,
   newChatUseProfile,
-  onAppearance,
-  onColors,
   onOpen,
 }: {
-  appearance: Appearance;
-  colors: StoredTheme;
   newChatUseProfile: boolean;
-  onAppearance: (appearance: Appearance) => void;
-  onColors: (colors: StoredTheme) => void;
   onOpen: (conversation: Conversation) => void;
 }) {
   const [items, setItems] = useState<Conversation[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -285,84 +342,112 @@ function ConversationList({
     }
   }
 
+  const needle = query.trim().toLowerCase();
+  const visible = needle
+    ? items.filter((item) => item.title.toLowerCase().includes(needle))
+    : items;
+  const grouped = conversationBuckets()
+    .map((bucket) => ({
+      bucket,
+      items: visible.filter((item) => conversationBucket(item.updatedAt, now) === bucket),
+    }))
+    .filter((group) => group.items.length > 0);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <ThemeBar
-        appearance={appearance}
-        colors={colors}
-        onAppearance={onAppearance}
-        onColors={onColors}
-      />
-      <div className="flex items-center justify-between gap-3 px-4 py-3">
-        <div>
-          <h2 className="text-sm font-medium">Conversations</h2>
-          {status === "ready" && !cursor && (
-            <p className="text-xs text-neutral-500">
-              {items.length === 0 ? "None yet" : `${items.length} ${items.length === 1 ? "chat" : "chats"}`}
-            </p>
-          )}
-        </div>
+      <div className="flex items-center gap-2 px-4 py-3">
+        <Field
+          label="Filter chats"
+          hideLabel
+          shellClassName="min-w-0 flex-1"
+          value={query}
+          placeholder="Filter titles"
+          onChange={(event) => setQuery(event.target.value)}
+        />
         <Button onClick={() => void create()}>New</Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto px-3 py-3">
-        {status === "loading" && <p className="text-sm text-neutral-500">Loading conversations…</p>}
+      <div className="min-h-0 flex-1 overflow-auto px-3 pb-3">
+        {status === "loading" && <p className="px-2 text-sm text-neutral-500">Loading conversations…</p>}
         {status === "error" && (
-          <p className="text-sm text-neutral-500">Conversations are unavailable.</p>
+          <p className="px-2 text-sm text-neutral-500">Conversations are unavailable.</p>
         )}
         {status === "ready" && items.length === 0 && (
-          <p className="px-2 text-sm text-neutral-500">
-            No conversations yet. New starts a chat with the current provider and model.
-          </p>
+          <EmptyState
+            message="No conversations yet."
+            action={<Button onClick={() => void create()}>New chat</Button>}
+          />
         )}
-        {status === "ready" && items.length > 0 && (
-          <ul className="flex flex-col gap-1">
-            {items.map((item) => (
-              <li key={item.id} className="rounded-lg px-2 py-2 hover:bg-neutral-50">
-                {pendingDelete === item.id ? (
-                  <ConfirmAction
-                    message={`Delete "${item.title}"? This cannot be undone.`}
-                    confirmLabel="Delete"
-                    danger
-                    onConfirm={() => {
-                      setPendingDelete(null);
-                      void remove(item.id);
-                    }}
-                    onCancel={() => setPendingDelete(null)}
-                  />
-                ) : (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      className="min-w-0 flex-1 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"
-                      onClick={() => onOpen(item)}
-                    >
-                      <span className="flex items-baseline justify-between gap-3">
-                        <span className="truncate text-sm font-medium">{item.title}</span>
-                        <time
-                          className="shrink-0 text-xs text-neutral-500"
-                          dateTime={item.updatedAt}
-                          title={exactTime(item.updatedAt)}
-                        >
-                          {relativeTime(item.updatedAt, now)}
-                        </time>
-                      </span>
-                      <span className="mt-0.5 block truncate text-xs text-neutral-500">
-                        {item.useProfile ? "Profile" : "No profile"}
-                        {item.model ? ` · ${providerLabel(item.providerId)} · ${item.model}` : ""}
-                      </span>
-                    </button>
-                    <IconButton
-                      label={`Delete ${item.title}`}
-                      variant="danger"
-                      onClick={() => setPendingDelete(item.id)}
-                    >
-                      <IconTrash />
-                    </IconButton>
-                  </div>
-                )}
-              </li>
+        {status === "ready" && items.length > 0 && visible.length === 0 && (
+          <p className="px-2 text-sm text-neutral-500">No titles match that filter.</p>
+        )}
+        {status === "ready" && visible.length > 0 && (
+          <div className="flex flex-col gap-4">
+            {grouped.map((group) => (
+              <section key={group.bucket}>
+                <p className="paa-kicker px-2 pb-1">{group.bucket}</p>
+                <ul
+                  className="flex flex-col"
+                  onKeyDown={(event) => {
+                    const id = listKeyTarget(event);
+                    if (id) {
+                      setPendingDelete(id);
+                    }
+                  }}
+                >
+                  {group.items.map((item) => (
+                    <li key={item.id} className="paa-row rounded-lg px-2 py-1.5">
+                      {pendingDelete === item.id ? (
+                        <ConfirmAction
+                          message={`Delete "${item.title}"? This cannot be undone.`}
+                          confirmLabel="Delete"
+                          danger
+                          onConfirm={() => {
+                            setPendingDelete(null);
+                            void remove(item.id);
+                          }}
+                          onCancel={() => setPendingDelete(null)}
+                        />
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            data-chat-row=""
+                            data-id={item.id}
+                            className="min-w-0 flex-1 rounded-md py-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"
+                            onClick={() => onOpen(item)}
+                          >
+                            <span className="flex items-baseline justify-between gap-3">
+                              <span className="truncate text-sm font-medium">{item.title}</span>
+                              <time
+                                className="paa-meta shrink-0"
+                                dateTime={item.updatedAt}
+                                title={exactTime(item.updatedAt)}
+                              >
+                                {relativeTime(item.updatedAt, now)}
+                              </time>
+                            </span>
+                            <span className="paa-meta mt-0.5 block truncate">
+                              {item.useProfile ? "Profile on" : "Profile off"}
+                              {item.model ? ` · ${providerLabel(item.providerId)} · ${item.model}` : ""}
+                            </span>
+                          </button>
+                          <div className="paa-row-actions">
+                            <IconButton
+                              label={`Delete ${item.title}`}
+                              variant="danger"
+                              onClick={() => setPendingDelete(item.id)}
+                            >
+                              <IconTrash />
+                            </IconButton>
+                          </div>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
             ))}
-          </ul>
+          </div>
         )}
         {status === "ready" && cursor && (
           <Button variant="quiet" className="mt-2" onClick={() => void more()}>
@@ -372,4 +457,23 @@ function ConversationList({
       </div>
     </div>
   );
+}
+
+function listKeyTarget(event: { key: string; preventDefault: () => void; currentTarget: HTMLUListElement }): string | null {
+  if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Delete") {
+    return null;
+  }
+  const rows = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-chat-row]")];
+  const current = rows.findIndex((row) => row === document.activeElement);
+  if (event.key === "Delete") {
+    event.preventDefault();
+    return current >= 0 ? rows[current]?.dataset.id ?? null : null;
+  }
+  event.preventDefault();
+  const next =
+    event.key === "ArrowDown"
+      ? Math.min(rows.length - 1, Math.max(0, current + 1))
+      : Math.max(0, current - 1);
+  rows[next]?.focus();
+  return null;
 }

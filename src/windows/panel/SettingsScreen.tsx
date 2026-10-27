@@ -15,22 +15,25 @@ import { settingsGet, settingsUpdate } from "../../lib/tauri/settings";
 import type { DiagnosticsInfo, StorageInfo } from "../../types/ops";
 import type { ModelInfo, ProviderChoice, ProviderStatus } from "../../types/provider";
 import type { Appearance, Settings } from "../../types/settings";
+import type { StoredTheme } from "../../theme";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
 import { Field } from "../../ui/Field";
-import { IconButton } from "../../ui/IconButton";
-import { IconBack } from "../icons";
+import { Segmented } from "../../ui/Segmented";
+import { Switch } from "../../ui/Switch";
 import { field, hint } from "./controls";
 import { ConfirmAction } from "./ConfirmAction";
 import { ClaudeKeyNote } from "./SetupScreen";
+import { ThemeBar } from "./ThemeBar";
 
 type SettingsScreenProps = {
   appearance: Appearance;
+  colors: StoredTheme;
   newChatUseProfile: boolean;
   onNewChatUseProfile: (value: boolean) => void;
   onOpenProfile: () => void;
   onAppearance: (appearance: Appearance) => void;
-  onBack: () => void;
+  onColors: (colors: StoredTheme) => void;
   onKeyRemoved: () => void;
 };
 
@@ -49,11 +52,12 @@ const APPEARANCES: { id: Appearance; label: string }[] = [
 
 export function SettingsScreen({
   appearance,
+  colors,
   newChatUseProfile,
   onNewChatUseProfile,
   onOpenProfile,
   onAppearance,
-  onBack,
+  onColors,
   onKeyRemoved,
 }: SettingsScreenProps) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -97,12 +101,6 @@ export function SettingsScreen({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-3 border-b border-neutral-200 px-3 py-2">
-        <IconButton label="Back" onClick={onBack}>
-          <IconBack />
-        </IconButton>
-        <h2 className="text-sm font-medium">Settings</h2>
-      </div>
       <div className="min-h-0 flex-1 overflow-auto px-4 py-4">
         {status === "loading" && <p className="text-sm text-neutral-500">Loading settings…</p>}
         {status === "error" && (
@@ -138,8 +136,13 @@ export function SettingsScreen({
               }
               onKeyRemoved={onKeyRemoved}
             />
-            <AppearanceSection appearance={appearance} onAppearance={onAppearance} />
-            <section className="flex flex-col gap-2">
+            <AppearanceSection
+              appearance={appearance}
+              colors={colors}
+              onAppearance={onAppearance}
+              onColors={onColors}
+            />
+            <section className="paa-card flex flex-col gap-2">
               <h3 className="text-sm font-medium">Shortcut</h3>
               <p className="text-sm text-neutral-700">
                 <span className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-xs">
@@ -150,7 +153,7 @@ export function SettingsScreen({
             </section>
             <StorageSection storage={loaded.storage} />
             <DiagnosticsSection diagnostics={loaded.diagnostics} />
-            <section className="flex flex-col gap-1">
+            <section className="paa-card flex flex-col gap-1">
               <h3 className="text-sm font-medium">About</h3>
               <p className="text-sm text-neutral-700">PAA {loaded.diagnostics.version}</p>
               <p className="text-sm text-neutral-500">A personal assistant on this computer.</p>
@@ -193,22 +196,18 @@ function ProfileSettings({
   }
 
   return (
-    <section className="flex flex-col gap-2">
+    <section className="paa-card flex flex-col gap-2">
       <h3 className="text-sm font-medium">Profile</h3>
       <p className={hint}>Name, email, resume, CV, and saved ideas stay on this computer.</p>
       <Button variant="secondary" className="self-start" onClick={onOpen}>
         Open profile
       </Button>
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          className="h-4 w-4"
-          checked={enabled}
-          disabled={busy}
-          onChange={(event) => void change(event.target.checked)}
-        />
-        Use PAA profile for new chats
-      </label>
+      <Switch
+        checked={enabled}
+        disabled={busy}
+        label="Use PAA profile for new chats"
+        onChange={(next) => void change(next)}
+      />
       <p className={hint}>New chats start with this on. You can still turn it off inside a chat.</p>
       {notice && <Banner tone="success">{notice}</Banner>}
       {error && <Banner tone="danger">{error}</Banner>}
@@ -383,8 +382,11 @@ function ProviderSection({
   const name = choices.find((choice) => choice.id === provider.providerId)?.name ?? providerLabel(provider.providerId);
 
   return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium">Provider</h3>
+    <section className="paa-card flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-medium">AI providers</h3>
+        <span className="paa-chip">{provider.hasKey ? "Connected" : "No key"}</span>
+      </div>
       <label className="flex flex-col gap-1 text-sm">
         Provider
         <select
@@ -504,35 +506,38 @@ function ProviderSection({
 
 function AppearanceSection({
   appearance,
+  colors,
   onAppearance,
+  onColors,
 }: {
   appearance: Appearance;
+  colors: StoredTheme;
   onAppearance: (appearance: Appearance) => void;
+  onColors: (colors: StoredTheme) => void;
 }) {
   return (
-    <section className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium">Theme</h3>
-      <p className={hint}>Light, dark, or match this computer. Change colors from the home page.</p>
-      <div className="flex gap-2">
-        {APPEARANCES.map((item) => (
-          <Button
-            key={item.id}
-            variant={appearance === item.id ? "primary" : "secondary"}
-            onClick={() => onAppearance(item.id)}
-          >
-            {item.label}
-          </Button>
-        ))}
-      </div>
+    <section className="paa-card flex flex-col gap-3">
+      <h3 className="text-sm font-medium">Appearance</h3>
+      <Segmented
+        label="Appearance"
+        value={appearance}
+        options={APPEARANCES}
+        onChange={(id) => onAppearance(id as Appearance)}
+      />
+      <p className={hint}>System follows Windows. Light and dark each keep their own colors.</p>
+      <ThemeBar appearance={appearance} colors={colors} onColors={onColors} />
     </section>
   );
 }
 
 function StorageSection({ storage }: { storage: StorageInfo }) {
   return (
-    <section className="flex flex-col gap-1">
-      <h3 className="text-sm font-medium">Storage</h3>
-      <p className={hint}>Conversations stay in this file on this computer.</p>
+    <section className="paa-card flex flex-col gap-1">
+      <h3 className="text-sm font-medium">Storage and privacy</h3>
+      <p className={hint}>
+        Conversations stay in a file on this computer. Keys stay in Windows Credential Manager.
+        Messages go only to the provider you choose. This screen does not show message text.
+      </p>
       <p className="break-all text-sm text-neutral-700">{storage.path}</p>
       <p className="text-sm text-neutral-500">
         {formatBytes(storage.bytes)} · {storage.conversationCount}{" "}
@@ -544,7 +549,7 @@ function StorageSection({ storage }: { storage: StorageInfo }) {
 
 function DiagnosticsSection({ diagnostics }: { diagnostics: DiagnosticsInfo }) {
   return (
-    <section className="flex flex-col gap-1">
+    <section className="paa-card flex flex-col gap-1">
       <h3 className="text-sm font-medium">Diagnostics</h3>
       <p className="text-sm text-neutral-700">Version {diagnostics.version}</p>
       <p className="text-sm text-neutral-700">Database migration {diagnostics.migrationVersion}</p>

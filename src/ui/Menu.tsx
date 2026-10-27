@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { IconMore } from "../windows/icons";
 import { listKey } from "./keys";
 
 type MenuProps = {
@@ -41,7 +42,7 @@ export function Menu({ label, items }: MenuProps) {
         aria-controls={id}
         onClick={() => setOpen((current) => !current)}
       >
-        ···
+        <IconMore />
       </button>
       {open && (
         <div

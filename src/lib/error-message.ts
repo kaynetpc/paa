@@ -12,11 +12,30 @@ const ERROR_TEXT: Record<string, string> = {
   UNEXPECTED: "Something unexpected went wrong.",
 };
 
+const ERROR_HEADLINE: Record<string, string> = {
+  PAYMENT_REQUIRED: "Your provider account has no credit",
+  INVALID_KEY: "The key was not accepted",
+  RATE_LIMIT: "Rate limit reached",
+  NETWORK: "Can't reach the provider",
+  PROVIDER_UNAVAILABLE: "The provider is having trouble",
+};
+
 export function messageError(code: string | null): string {
   if (!code) {
     return "";
   }
   return ERROR_TEXT[code] ?? ERROR_TEXT.UNEXPECTED;
+}
+
+export function errorHeadline(code: string | null): string {
+  if (!code) {
+    return "The reply did not finish";
+  }
+  return ERROR_HEADLINE[code] ?? "The reply did not finish";
+}
+
+export function errorOffersRetry(code: string | null): boolean {
+  return code !== "PAYMENT_REQUIRED" && code !== "INVALID_KEY";
 }
 
 export function errorMessage(error: unknown): string {
