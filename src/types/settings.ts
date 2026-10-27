@@ -10,9 +10,11 @@ export type Settings = {
   panelWidth: number | null;
   panelHeight: number | null;
   themeColors: string;
+  newChatUseProfile: boolean;
 };
 
 export type SettingsPatch = {
   appearance?: Appearance;
   themeColors?: string;
+  newChatUseProfile?: boolean;
 };

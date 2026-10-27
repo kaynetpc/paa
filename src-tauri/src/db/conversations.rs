@@ -38,8 +38,7 @@ impl Database {
         if use_profile {
             return Ok(conversation);
         }
-        self.set_use_profile(&conversation.id, false)?;
-        self.get_conversation(&conversation.id)
+        self.set_use_profile(&conversation.id, false)
     }
 
     pub(crate) fn insert_conversation(
@@ -150,7 +149,7 @@ impl Database {
         }
     }
 
-    pub fn set_use_profile(&self, id: &str, use_profile: bool) -> Result<(), AppError> {
+    pub fn set_use_profile(&self, id: &str, use_profile: bool) -> Result<Conversation, AppError> {
         require_id(id)?;
         let changed = {
             let conn = self.lock()?;
@@ -161,10 +160,9 @@ impl Database {
             .map_err(db_err)?
         };
         if changed == 0 {
-            Err(AppError::InvalidConfig)
-        } else {
-            Ok(())
+            return Err(AppError::InvalidConfig);
         }
+        self.get_conversation(id)
     }
 
     pub fn touch_conversation(&self, id: &str) -> Result<(), AppError> {

@@ -7,7 +7,13 @@ import {
   listMessages,
   type ChatDelta,
 } from "../../lib/tauri/chat";
-import { getConversation, listModelChanges, setConversationModel } from "../../lib/tauri/conversations";
+import {
+  getConversation,
+  listModelChanges,
+  setConversationModel,
+  setConversationUseProfile,
+  touchConversation,
+} from "../../lib/tauri/conversations";
 import { addProfileNote, applyProfileProposal } from "../../lib/tauri/profile";
 import { listProviderModels, providerLabel } from "../../lib/tauri/providers";
 import type { Conversation, ModelChange } from "../../types/conversation";
@@ -30,9 +36,10 @@ type ChatScreenProps = {
   onBack: () => void;
   onTitle: (title: string) => void;
   onModel: (model: string) => void;
+  onUseProfile: (useProfile: boolean) => void;
 };
 
-export function ChatScreen({ conversation, onBack, onTitle, onModel }: ChatScreenProps) {
+export function ChatScreen({ conversation, onBack, onTitle, onModel, onUseProfile }: ChatScreenProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [changes, setChanges] = useState<ModelChange[]>([]);
   const [models, setModels] = useState<ModelInfo[]>([]);
@@ -45,6 +52,7 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel }: ChatScree
   const [savedIdeas, setSavedIdeas] = useState<Record<string, boolean>>({});
   const [proposal, setProposal] = useState<ProfileProposalCard | null>(null);
   const [proposalNotice, setProposalNotice] = useState("");
+  const [profileBusy, setProfileBusy] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const streaming = messages.some((message) => message.status === "streaming");
 
@@ -106,6 +114,10 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel }: ChatScree
       active = false;
       stops.forEach((stop) => stop());
     };
+  }, [conversation.id]);
+
+  useEffect(() => {
+    void touchConversation(conversation.id).catch(() => undefined);
   }, [conversation.id]);
 
   useEffect(() => {
@@ -194,6 +206,22 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel }: ChatScree
     }
   }
 
+  async function toggleProfile(next: boolean) {
+    if (profileBusy || next === conversation.useProfile) {
+      return;
+    }
+    setProfileBusy(true);
+    setError("");
+    try {
+      const updated = await setConversationUseProfile(conversation.id, next);
+      onUseProfile(updated.useProfile);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setProfileBusy(false);
+    }
+  }
+
   async function saveIdea(messageId: string, content: string) {
     setError("");
     try {
@@ -256,11 +284,19 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel }: ChatScree
               ))}
             </select>
           </label>
-          <p className={hint}>
-            {conversation.useProfile
-              ? "This chat uses your PAA profile."
-              : "This chat leaves the PAA profile out."}
-          </p>
+          <label className="mt-1 flex items-center gap-2 text-xs text-neutral-600">
+            <input
+              type="checkbox"
+              className="h-3.5 w-3.5"
+              checked={conversation.useProfile}
+              disabled={profileBusy}
+              onChange={(event) => void toggleProfile(event.target.checked)}
+            />
+            Use PAA profile
+          </label>
+          {!conversation.useProfile && (
+            <p className={hint}>This chat leaves your profile out.</p>
+          )}
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-4 py-3">

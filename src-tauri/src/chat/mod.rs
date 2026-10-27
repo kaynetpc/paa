@@ -511,6 +511,10 @@ mod tests {
             vec![
                 ChatTurn {
                     role: "user".to_string(),
+                    content: super::prompt::PAA_IDENTITY.to_string(),
+                },
+                ChatTurn {
+                    role: "user".to_string(),
                     content: "earlier".to_string(),
                 },
                 ChatTurn {
@@ -592,6 +596,7 @@ mod tests {
             seen.iter()
                 .all(|turn| !turn.content.contains("Ada Lovelace"))
         );
+        assert!(seen.iter().any(|turn| turn.content.contains("You are PAA")));
         assert!(seen.iter().any(|turn| turn.content == "Private note"));
     }
 

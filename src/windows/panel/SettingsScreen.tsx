@@ -11,7 +11,7 @@ import {
   saveProviderKey,
   setProviderModel,
 } from "../../lib/tauri/providers";
-import { settingsGet } from "../../lib/tauri/settings";
+import { settingsGet, settingsUpdate } from "../../lib/tauri/settings";
 import type { DiagnosticsInfo, StorageInfo } from "../../types/ops";
 import type { ModelInfo, ProviderChoice, ProviderStatus } from "../../types/provider";
 import type { Appearance, Settings } from "../../types/settings";
@@ -21,6 +21,9 @@ import { ConfirmAction } from "./ConfirmAction";
 
 type SettingsScreenProps = {
   appearance: Appearance;
+  newChatUseProfile: boolean;
+  onNewChatUseProfile: (value: boolean) => void;
+  onOpenProfile: () => void;
   onAppearance: (appearance: Appearance) => void;
   onBack: () => void;
   onKeyRemoved: () => void;
@@ -39,7 +42,15 @@ const APPEARANCES: { id: Appearance; label: string }[] = [
   { id: "dark", label: "Dark" },
 ];
 
-export function SettingsScreen({ appearance, onAppearance, onBack, onKeyRemoved }: SettingsScreenProps) {
+export function SettingsScreen({
+  appearance,
+  newChatUseProfile,
+  onNewChatUseProfile,
+  onOpenProfile,
+  onAppearance,
+  onBack,
+  onKeyRemoved,
+}: SettingsScreenProps) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
@@ -99,6 +110,11 @@ export function SettingsScreen({ appearance, onAppearance, onBack, onKeyRemoved 
         )}
         {status === "ready" && loaded && (
           <div className="flex flex-col gap-6">
+            <ProfileSettings
+              enabled={newChatUseProfile}
+              onEnabled={onNewChatUseProfile}
+              onOpen={onOpenProfile}
+            />
             <ProviderSection
               provider={loaded.provider}
               onProvider={(status) =>
@@ -137,6 +153,68 @@ export function SettingsScreen({ appearance, onAppearance, onBack, onKeyRemoved 
         )}
       </div>
     </div>
+  );
+}
+
+function ProfileSettings({
+  enabled,
+  onEnabled,
+  onOpen,
+}: {
+  enabled: boolean;
+  onEnabled: (value: boolean) => void;
+  onOpen: () => void;
+}) {
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function change(next: boolean) {
+    const previous = enabled;
+    onEnabled(next);
+    setNotice("");
+    setError("");
+    setBusy(true);
+    try {
+      await settingsUpdate({ newChatUseProfile: next });
+      setNotice("Saved.");
+    } catch (cause) {
+      onEnabled(previous);
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="text-sm font-medium">Profile</h3>
+      <p className={hint}>Name, email, resume, CV, and saved ideas stay on this computer.</p>
+      <button type="button" className={`${button.secondary} self-start`} onClick={onOpen}>
+        Open profile
+      </button>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          className="h-4 w-4"
+          checked={enabled}
+          disabled={busy}
+          onChange={(event) => void change(event.target.checked)}
+        />
+        Use PAA profile for new chats
+      </label>
+      <p className={hint}>New chats start with this on. You can still turn it off inside a chat.</p>
+      {notice && (
+        <p role="status" className="text-sm text-success">
+          {notice}
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-sm text-red-700">
+          {error}
+        </p>
+      )}
+    </section>
   );
 }
 

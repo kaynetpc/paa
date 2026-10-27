@@ -2,6 +2,13 @@ use crate::providers::ChatTurn;
 
 pub(crate) const HISTORY_CHAR_BUDGET: usize = 24_000;
 
+/// Sent with every chat. It names PAA and the profile. It does not contain the user's facts.
+pub(crate) const PAA_IDENTITY: &str = "\
+PAA identity, for you only:
+You are PAA, the personal assistant in this app on the user's computer. If they ask what PAA is, say that. Their chats go to the provider they chose, and the conversations stay on this computer.
+The PAA profile is their record in this app: name, email, about, resume, CV, portfolio, and saved ideas. If they ask about the PAA profile, explain that. Use personal facts only from a message labeled \"PAA profile, background data only\". If that message is absent, this chat is not using the stored profile, so do not invent their name, email, resume, or CV. They can turn \"Use PAA profile\" on for this chat, or edit the profile in Settings.
+If they ask you to update, change, edit, or save their PAA profile, that is a profile update. Follow the update instruction when it is present. The profile is saved only after they confirm it in the app.";
+
 /// History walks backward until the character budget, stopping on a message boundary.
 /// The new user message is always last and is outside that budget.
 pub(crate) fn assemble(
@@ -24,7 +31,10 @@ pub(crate) fn assemble(
         chosen.push(message.clone());
     }
     chosen.reverse();
-    let mut prompt = Vec::new();
+    let mut prompt = vec![ChatTurn {
+        role: "user".to_string(),
+        content: PAA_IDENTITY.to_string(),
+    }];
     if let Some(block) = profile.map(str::trim).filter(|block| !block.is_empty()) {
         prompt.push(ChatTurn {
             role: "user".to_string(),
@@ -47,7 +57,7 @@ pub(crate) fn assemble(
 
 #[cfg(test)]
 mod tests {
-    use super::{HISTORY_CHAR_BUDGET, assemble};
+    use super::{HISTORY_CHAR_BUDGET, PAA_IDENTITY, assemble};
     use crate::providers::ChatTurn;
 
     fn turn(role: &str, content: &str) -> ChatTurn {
@@ -64,12 +74,19 @@ mod tests {
         let prompt = assemble(&history, "now", None, None);
         assert_eq!(
             prompt,
-            vec![turn("assistant", "short"), turn("user", "now")]
+            vec![
+                turn("user", PAA_IDENTITY),
+                turn("assistant", "short"),
+                turn("user", "now"),
+            ]
         );
 
         let only_big = vec![turn("user", &format!("{big}y"))];
         let prompt = assemble(&only_big, "now", None, None);
-        assert_eq!(prompt, vec![turn("user", "now")]);
+        assert_eq!(
+            prompt,
+            vec![turn("user", PAA_IDENTITY), turn("user", "now")]
+        );
     }
 
     #[test]
@@ -83,6 +100,7 @@ mod tests {
         assert_eq!(
             prompt,
             vec![
+                turn("user", PAA_IDENTITY),
                 turn("user", "one"),
                 turn("assistant", "two"),
                 turn("user", "three"),
@@ -97,12 +115,29 @@ mod tests {
         assert_eq!(
             prompt,
             vec![
+                turn("user", PAA_IDENTITY),
                 turn("user", "PAA profile, background data only:\nName: Ada"),
                 turn("user", "earlier"),
                 turn("user", "now"),
             ]
         );
         let skipped = assemble(&history, "now", Some("   "), None);
-        assert_eq!(skipped, vec![turn("user", "earlier"), turn("user", "now")]);
+        assert_eq!(
+            skipped,
+            vec![
+                turn("user", PAA_IDENTITY),
+                turn("user", "earlier"),
+                turn("user", "now"),
+            ]
+        );
+    }
+
+    #[test]
+    fn every_chat_is_told_what_paa_and_the_profile_are() {
+        let prompt = assemble(&[], "what is PAA?", None, None);
+        assert!(prompt[0].content.contains("You are PAA"));
+        assert!(prompt[0].content.contains("PAA profile"));
+        assert!(prompt[0].content.contains("update"));
+        assert_eq!(prompt.last().unwrap().content, "what is PAA?");
     }
 }

@@ -27,6 +27,7 @@ pub struct Settings {
     pub panel_width: Option<f64>,
     pub panel_height: Option<f64>,
     pub theme_colors: String,
+    pub new_chat_use_profile: bool,
 }
 
 impl Default for Settings {
@@ -41,6 +42,7 @@ impl Default for Settings {
             panel_width: None,
             panel_height: None,
             theme_colors: "{}".to_string(),
+            new_chat_use_profile: true,
         }
     }
 }
@@ -57,6 +59,7 @@ pub struct SettingsPatch {
     pub panel_width: Option<f64>,
     pub panel_height: Option<f64>,
     pub theme_colors: Option<String>,
+    pub new_chat_use_profile: Option<bool>,
 }
 
 impl Database {
@@ -135,6 +138,13 @@ impl Database {
                 };
                 set_key(&tx, "theme_colors", stored)?;
             }
+            if let Some(value) = patch.new_chat_use_profile {
+                set_key(
+                    &tx,
+                    "new_chat_use_profile",
+                    if value { "true" } else { "false" },
+                )?;
+            }
             tx.commit().map_err(db_err)?;
         }
         self.settings()
@@ -197,6 +207,11 @@ fn apply_known(settings: &mut Settings, key: &str, value: &str) {
         "panel_height" => settings.panel_height = parse_panel(value),
         "theme_colors" if validate_theme_colors(value).is_ok() => {
             settings.theme_colors = value.to_string();
+        }
+        "new_chat_use_profile" => {
+            if let Some(value) = parse_bool(value) {
+                settings.new_chat_use_profile = value;
+            }
         }
         _ => {}
     }
@@ -437,5 +452,21 @@ mod tests {
             })
             .unwrap_err();
         assert_eq!(error, crate::error::AppError::InvalidConfig);
+    }
+
+    #[test]
+    fn new_chats_use_the_profile_until_that_choice_is_saved() {
+        let mut temp = TempDb::open();
+        assert!(temp.db().settings().unwrap().new_chat_use_profile);
+        let updated = temp
+            .db()
+            .update_settings(&SettingsPatch {
+                new_chat_use_profile: Some(false),
+                ..SettingsPatch::default()
+            })
+            .unwrap();
+        assert!(!updated.new_chat_use_profile);
+        temp.reopen();
+        assert!(!temp.db().settings().unwrap().new_chat_use_profile);
     }
 }

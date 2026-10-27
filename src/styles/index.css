@@ -68,6 +68,14 @@ body {
   color: var(--paa-danger);
 }
 
+.paa-shell .text-success {
+  color: var(--paa-success);
+}
+
+.paa-shell .border-danger {
+  border-color: var(--paa-danger);
+}
+
 .paa-shell .hover\:bg-red-50:hover {
   background-color: color-mix(in srgb, var(--paa-danger) 14%, transparent);
 }

@@ -33,6 +33,22 @@ pub fn conversation_delete(gate: State<'_, DbGate>, id: String) -> Result<(), Ap
 }
 
 #[tauri::command]
+pub fn conversation_set_use_profile(
+    gate: State<'_, DbGate>,
+    id: String,
+    use_profile: bool,
+) -> Result<Conversation, AppError> {
+    gate.wait()?.set_use_profile(&id, use_profile)
+}
+
+#[tauri::command]
+pub fn conversation_touch(gate: State<'_, DbGate>, id: String) -> Result<Conversation, AppError> {
+    let db = gate.wait()?;
+    db.touch_conversation(&id)?;
+    db.get_conversation(&id)
+}
+
+#[tauri::command]
 pub fn conversation_set_model(
     gate: State<'_, DbGate>,
     id: String,

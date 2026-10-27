@@ -20,6 +20,8 @@ permissions = [
   "allow-conversation-list",
   "allow-conversation-get",
   "allow-conversation-delete",
+  "allow-conversation-set-use-profile",
+  "allow-conversation-touch",
   "allow-conversation-set-model",
   "allow-model-change-list",
   "allow-message-list",

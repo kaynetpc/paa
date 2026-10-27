@@ -20,6 +20,14 @@ export function getConversation(id: string): Promise<Conversation> {
   return invoke<Conversation>("conversation_get", { id });
 }
 
+export function setConversationUseProfile(id: string, useProfile: boolean): Promise<Conversation> {
+  return invoke<Conversation>("conversation_set_use_profile", { id, useProfile });
+}
+
+export function touchConversation(id: string): Promise<Conversation> {
+  return invoke<Conversation>("conversation_touch", { id });
+}
+
 export function setConversationModel(id: string, modelId: string): Promise<Conversation> {
   return invoke<Conversation>("conversation_set_model", { id, modelId });
 }

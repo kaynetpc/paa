@@ -62,6 +62,11 @@ pub(crate) fn wants_profile_update(text: &str) -> bool {
         "add this to my profile",
         "set my paa profile",
         "set my profile",
+        "change my paa profile",
+        "change my profile",
+        "edit my paa profile",
+        "edit my profile",
+        "update paa profile",
     ];
     PHRASES.iter().any(|phrase| lower.contains(phrase))
 }
@@ -555,6 +560,9 @@ mod tests {
         assert!(wants_profile_update(
             "Please update my PAA profile. My name is Ada."
         ));
+        assert!(wants_profile_update("Can you change my PAA profile?"));
+        assert!(!wants_profile_update("What is PAA?"));
+        assert!(!wants_profile_update("What is my PAA profile?"));
         assert!(!wants_profile_update("What is a profile?"));
         assert_eq!(
             first_http_url("Read https://example.com/me, then stop."),
