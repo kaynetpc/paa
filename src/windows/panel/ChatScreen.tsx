@@ -447,7 +447,7 @@ export function ChatScreen({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="border-b border-neutral-200 px-3 py-2">
+      <div className="relative border-b border-neutral-200 px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
           {editingTitle ? (
             <form
@@ -495,7 +495,11 @@ export function ChatScreen({
           </div>
         </div>
         {pickerOpen && (
-          <div className="paa-popover mt-2 flex flex-col gap-3 p-3" role="dialog" aria-label="Model and provider">
+          <div
+            className="paa-popover absolute inset-x-3 top-full z-20 mt-1 flex max-h-80 flex-col gap-3 p-3"
+            role="dialog"
+            aria-label="Model and provider"
+          >
             <Listbox
               label="Provider"
               value={conversation.providerId}
@@ -506,6 +510,7 @@ export function ChatScreen({
               onChange={(id) => void chooseProvider(id)}
             />
             <ModelMenu
+              embedded
               model={conversation.model}
               models={modelOptions(models, conversation.model)}
               disabled={streaming || pending || switching}
@@ -515,6 +520,11 @@ export function ChatScreen({
               checked={conversation.useProfile}
               disabled={profileBusy || streaming || pending}
               label="Use PAA profile"
+              hint={
+                conversation.useProfile
+                  ? "The next message includes your profile."
+                  : "This chat leaves your profile out."
+              }
               onChange={(next) => void toggleProfile(next)}
             />
             {!hasKey && (
@@ -593,7 +603,7 @@ export function ChatScreen({
             <div ref={endRef} />
           </div>
         </div>
-        {showJump && (
+        {showJump && !pickerOpen && (
           <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center">
             <Button
               variant="secondary"
@@ -816,21 +826,23 @@ function ModelMenu({
   model,
   models,
   disabled,
+  embedded = false,
   onSelect,
 }: {
   model: string;
   models: ModelInfo[];
   disabled: boolean;
+  embedded?: boolean;
   onSelect: (modelId: string) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(embedded);
   const [query, setQuery] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
   const needle = query.trim().toLowerCase();
   const visible = models.filter((item) => item.id.toLowerCase().includes(needle));
 
   useEffect(() => {
-    if (!open) {
+    if (!open || embedded) {
       return;
     }
     function onPointer(event: MouseEvent) {
@@ -851,7 +863,62 @@ function ModelMenu({
       document.removeEventListener("mousedown", onPointer);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [embedded, open]);
+
+  const list = open && (
+    <div className={embedded ? "flex min-h-0 flex-col gap-2" : "mt-1 rounded-md border border-neutral-200 bg-white"}>
+      <input
+        className={embedded ? field : `${field} mx-2 mt-2 block w-[calc(100%-1rem)] text-xs`}
+        value={query}
+        placeholder="Search models"
+        aria-label="Search models"
+        autoFocus
+        disabled={disabled}
+        onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && !embedded) {
+            event.preventDefault();
+            event.stopPropagation();
+            setOpen(false);
+          }
+        }}
+      />
+      <ul role="listbox" aria-label="Models" className="max-h-36 overflow-y-auto overscroll-contain pb-1">
+        {visible.length === 0 && (
+          <li className="px-3 py-2 text-xs text-neutral-500">No matching models.</li>
+        )}
+        {visible.map((item) => (
+          <li key={item.id}>
+            <button
+              type="button"
+              role="option"
+              aria-selected={item.id === model}
+              className={`paa-option block w-full truncate rounded-md px-2 py-1.5 text-left text-xs ${
+                item.id === model ? "font-medium" : ""
+              }`}
+              disabled={disabled}
+              onClick={() => {
+                if (!embedded) {
+                  setOpen(false);
+                }
+                onSelect(item.id);
+              }}
+            >
+              {item.displayName || item.id}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+
+  if (embedded) {
+    return (
+      <div ref={rootRef} className="min-h-0">
+        {list}
+      </div>
+    );
+  }
 
   return (
     <div ref={rootRef} className="min-w-40 flex-1">
@@ -869,48 +936,7 @@ function ModelMenu({
         <span className="truncate">{modelLabel(models, model)}</span>
         <span aria-hidden="true">▾</span>
       </button>
-      {open && (
-        <div className="mt-1 rounded-md border border-neutral-200 bg-white">
-          <input
-            className={`${field} mx-2 mt-2 block w-[calc(100%-1rem)] text-xs`}
-            value={query}
-            placeholder="Search models"
-            aria-label="Search models"
-            autoFocus
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.preventDefault();
-                event.stopPropagation();
-                setOpen(false);
-              }
-            }}
-          />
-          <ul role="listbox" className="max-h-36 overflow-auto pb-1">
-            {visible.length === 0 && (
-              <li className="px-3 py-2 text-xs text-neutral-500">No matching models.</li>
-            )}
-            {visible.map((item) => (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={item.id === model}
-                  className={`block w-full truncate px-3 py-1.5 text-left text-xs hover:bg-neutral-50 ${
-                    item.id === model ? "font-medium" : ""
-                  }`}
-                  onClick={() => {
-                    setOpen(false);
-                    onSelect(item.id);
-                  }}
-                >
-                  {item.displayName || item.id}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {list}
     </div>
   );
 }

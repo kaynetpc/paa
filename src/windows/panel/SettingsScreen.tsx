@@ -206,9 +206,9 @@ function ProfileSettings({
         checked={enabled}
         disabled={busy}
         label="Use PAA profile for new chats"
+        hint="New chats start with this on. You can still turn it off inside a chat."
         onChange={(next) => void change(next)}
       />
-      <p className={hint}>New chats start with this on. You can still turn it off inside a chat.</p>
       {notice && <Banner tone="success">{notice}</Banner>}
       {error && <Banner tone="danger">{error}</Banner>}
     </section>
