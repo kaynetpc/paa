@@ -30,6 +30,7 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         conversations::conversation_set_use_profile,
         conversations::conversation_touch,
         conversations::conversation_set_model,
+        conversations::conversation_set_provider,
         conversations::model_change_list,
         conversations::message_list,
         chat::chat_send,

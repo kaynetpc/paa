@@ -36,6 +36,14 @@ export function setConversationModel(id: string, modelId: string): Promise<Conve
   return invoke<Conversation>("conversation_set_model", { id, modelId });
 }
 
+export function setConversationProvider(
+  id: string,
+  providerId: string,
+  modelId: string,
+): Promise<Conversation> {
+  return invoke<Conversation>("conversation_set_provider", { id, providerId, modelId });
+}
+
 export function listModelChanges(conversationId: string): Promise<ModelChange[]> {
   return invoke<ModelChange[]>("model_change_list", { conversationId });
 }

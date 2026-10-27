@@ -24,6 +24,7 @@ permissions = [
   "allow-conversation-set-use-profile",
   "allow-conversation-touch",
   "allow-conversation-set-model",
+  "allow-conversation-set-provider",
   "allow-model-change-list",
   "allow-message-list",
   "allow-chat-send",

@@ -12,12 +12,13 @@ import {
   listModelChanges,
   renameConversation,
   setConversationModel,
+  setConversationProvider,
   setConversationUseProfile,
 } from "../../lib/tauri/conversations";
 import { addProfileNote, applyProfileProposal } from "../../lib/tauri/profile";
-import { listProviderModels, providerLabel } from "../../lib/tauri/providers";
+import { listProviderModels, providerCatalog, providerLabel, providerStatus } from "../../lib/tauri/providers";
 import type { Conversation, ModelChange } from "../../types/conversation";
-import type { ModelInfo } from "../../types/provider";
+import type { ModelInfo, ProviderChoice } from "../../types/provider";
 import type { ChatMessage } from "../../types/message";
 import { IconBack, IconPencil, IconSend, IconStop } from "../icons";
 import { button, field, hint } from "./controls";
@@ -36,13 +37,22 @@ type ChatScreenProps = {
   onBack: () => void;
   onTitle: (title: string) => void;
   onModel: (model: string) => void;
+  onProvider: (providerId: string, model: string) => void;
   onUseProfile: (useProfile: boolean) => void;
 };
 
-export function ChatScreen({ conversation, onBack, onTitle, onModel, onUseProfile }: ChatScreenProps) {
+export function ChatScreen({
+  conversation,
+  onBack,
+  onTitle,
+  onModel,
+  onProvider,
+  onUseProfile,
+}: ChatScreenProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [changes, setChanges] = useState<ModelChange[]>([]);
   const [models, setModels] = useState<ModelInfo[]>([]);
+  const [providers, setProviders] = useState<ProviderChoice[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [draft, setDraft] = useState("");
@@ -138,6 +148,20 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel, onUseProfil
       active = false;
     };
   }, [conversation.providerId]);
+
+  useEffect(() => {
+    let active = true;
+    providerCatalog()
+      .then((next) => {
+        if (active) {
+          setProviders(next);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
@@ -245,6 +269,37 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel, onUseProfil
       event.stopPropagation();
       skipTitleSave.current = true;
       setEditingTitle(false);
+    }
+  }
+
+  async function chooseProvider(providerId: string) {
+    if (!providerId || providerId === conversation.providerId || streaming || pending || switching) {
+      return;
+    }
+    setSwitching(true);
+    setError("");
+    try {
+      const status = await providerStatus(providerId);
+      if (!status.hasKey) {
+        setError(`Save a key for ${providerLabel(providerId)} in Settings first.`);
+        return;
+      }
+      const listed = await listProviderModels(providerId);
+      const modelId =
+        (status.model && listed.some((item) => item.id === status.model) && status.model) ||
+        listed[0]?.id;
+      if (!modelId) {
+        setError(`No models are available for ${providerLabel(providerId)}.`);
+        return;
+      }
+      const next = await setConversationProvider(conversation.id, providerId, modelId);
+      onProvider(next.providerId, next.model);
+      setModels(listed);
+      setChanges(await listModelChanges(conversation.id));
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setSwitching(false);
     }
   }
 
@@ -362,9 +417,25 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel, onUseProfil
           )}
         </div>
         <div className="mt-2 flex flex-wrap items-start gap-x-2 gap-y-2 pl-1">
-          <span className="mt-1.5 w-24 shrink-0 truncate text-xs text-neutral-500">
-            {providerLabel(conversation.providerId)}
-          </span>
+          <label className="mt-1.5 w-36 shrink-0">
+            <span className="sr-only">Provider</span>
+            <select
+              className={`${field} w-full py-1 text-xs`}
+              aria-label="Provider"
+              value={conversation.providerId}
+              disabled={streaming || pending || switching}
+              onChange={(event) => void chooseProvider(event.target.value)}
+            >
+              {providers.length === 0 && (
+                <option value={conversation.providerId}>{providerLabel(conversation.providerId)}</option>
+              )}
+              {providers.map((choice) => (
+                <option key={choice.id} value={choice.id}>
+                  {choice.name}
+                </option>
+              ))}
+            </select>
+          </label>
           <ModelMenu
             model={conversation.model}
             models={modelOptions(models, conversation.model)}

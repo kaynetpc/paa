@@ -1,7 +1,9 @@
 use tauri::State;
 
+use crate::catalog;
 use crate::db::{Conversation, DbGate, Message, ModelChange, Page};
 use crate::error::AppError;
+use crate::keystore::Secrets;
 
 #[tauri::command]
 pub fn conversation_create(
@@ -64,6 +66,27 @@ pub fn conversation_set_model(
     model_id: String,
 ) -> Result<Conversation, AppError> {
     gate.wait()?.set_conversation_model(&id, &model_id)
+}
+
+#[tauri::command]
+pub fn conversation_set_provider(
+    gate: State<'_, DbGate>,
+    secrets: State<'_, Secrets>,
+    id: String,
+    provider_id: String,
+    model_id: String,
+) -> Result<Conversation, AppError> {
+    if catalog::find(&provider_id).is_none()
+        || secrets
+            .store()
+            .get(&catalog::account(&provider_id))?
+            .is_none()
+    {
+        crate::security::record("conversation provider was not changed");
+        return Err(AppError::InvalidConfig);
+    }
+    gate.wait()?
+        .set_conversation_provider(&id, &provider_id, &model_id)
 }
 
 #[tauri::command]

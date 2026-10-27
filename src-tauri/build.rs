@@ -19,6 +19,7 @@ fn main() {
             "conversation_set_use_profile",
             "conversation_touch",
             "conversation_set_model",
+            "conversation_set_provider",
             "model_change_list",
             "message_list",
             "chat_send",

@@ -118,6 +118,7 @@ export function SettingsScreen({
             />
             <ProviderSection
               provider={loaded.provider}
+              activeProviderId={loaded.settings.activeProvider}
               onProvider={(status) =>
                 setLoaded({
                   ...loaded,
@@ -221,10 +222,12 @@ function ProfileSettings({
 
 function ProviderSection({
   provider,
+  activeProviderId,
   onProvider,
   onKeyRemoved,
 }: {
   provider: ProviderStatus;
+  activeProviderId: string;
   onProvider: (provider: ProviderStatus) => void;
   onKeyRemoved: () => void;
 }) {
@@ -256,11 +259,14 @@ function ProviderSection({
     }
     let active = true;
     listProviderModels(provider.providerId)
-      .then((next) => {
+      .then(async (next) => {
         if (!active) {
           return;
         }
         setModels(next);
+        if (!provider.model && next[0]) {
+          onProvider(await setProviderModel(provider.providerId, next[0].id));
+        }
       })
       .catch((cause: unknown) => {
         if (!active) {
@@ -271,7 +277,7 @@ function ProviderSection({
     return () => {
       active = false;
     };
-  }, [provider.hasKey, provider.providerId]);
+  }, [provider.hasKey, provider.model, provider.providerId, onProvider]);
 
   async function switchProvider(id: string) {
     if (id === provider.providerId || busy) {
@@ -285,10 +291,21 @@ function ProviderSection({
     setModels([]);
     try {
       const status = await providerStatus(id);
-      if (status.hasKey && status.model) {
+      if (!status.hasKey) {
+        onProvider(status);
+        return;
+      }
+      if (status.model) {
         onProvider(await setProviderModel(id, status.model));
+        return;
+      }
+      const listed = await listProviderModels(id);
+      setModels(listed);
+      if (listed[0]) {
+        onProvider(await setProviderModel(id, listed[0].id));
       } else {
         onProvider(status);
+        setError("This provider returned no models.");
       }
     } catch (cause) {
       setError(errorMessage(cause));
@@ -321,9 +338,10 @@ function ProviderSection({
       const saved = await saveProviderKey(provider.providerId, next);
       setKey("");
       setConfirmReplace(false);
-      onProvider(saved);
       const listed = await listProviderModels(provider.providerId);
       setModels(listed);
+      const modelId = saved.model || listed[0]?.id;
+      onProvider(modelId ? await setProviderModel(provider.providerId, modelId) : saved);
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -393,6 +411,11 @@ function ProviderSection({
         <p className="text-sm text-neutral-500">No key saved for {name}.</p>
       )}
       {provider.providerId === "anthropic" && <ClaudeKeyNote />}
+      {!provider.hasKey && provider.providerId !== activeProviderId && (
+        <p className={hint}>
+          New chats still use {providerLabel(activeProviderId)} until you save a key for {name}.
+        </p>
+      )}
       <form
         className="flex flex-col gap-2"
         onSubmit={(event) => {

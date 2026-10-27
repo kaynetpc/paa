@@ -193,6 +193,9 @@ export function PanelWindow() {
           onModel={(model) =>
             setChat((current) => (current ? { ...current, model } : current))
           }
+          onProvider={(providerId, model) =>
+            setChat((current) => (current ? { ...current, providerId, model } : current))
+          }
           onUseProfile={(useProfile) =>
             setChat((current) => (current ? { ...current, useProfile } : current))
           }

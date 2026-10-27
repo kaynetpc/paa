@@ -214,6 +214,53 @@ impl Database {
         self.get_conversation(id)
     }
 
+    pub fn set_conversation_provider(
+        &self,
+        id: &str,
+        provider_id: &str,
+        model: &str,
+    ) -> Result<Conversation, AppError> {
+        require_id(id)?;
+        let Some(choice) = crate::catalog::find(provider_id) else {
+            return Err(AppError::InvalidConfig);
+        };
+        let model = clean_model(model)?;
+        let current = self.get_conversation(id)?;
+        if current.provider_id == provider_id && current.model == model {
+            return Ok(current);
+        }
+        let stamp = now();
+        let noted = if current.provider_id == provider_id {
+            model.clone()
+        } else {
+            format!("{} · {model}", choice.name)
+        };
+        let change_id = new_id();
+        {
+            let conn = self.lock()?;
+            let tx = conn.unchecked_transaction().map_err(db_err)?;
+            let changed = tx
+                .execute(
+                    "UPDATE conversations
+                     SET provider_id = ?1, model = ?2, updated_at = ?3
+                     WHERE id = ?4",
+                    rusqlite::params![provider_id, model, stamp, id],
+                )
+                .map_err(db_err)?;
+            if changed == 0 {
+                return Err(AppError::InvalidConfig);
+            }
+            tx.execute(
+                "INSERT INTO model_changes (id, conversation_id, model, created_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params![change_id, id, noted, stamp],
+            )
+            .map_err(db_err)?;
+            tx.commit().map_err(db_err)?;
+        }
+        self.get_conversation(id)
+    }
+
     pub fn list_model_changes(&self, conversation_id: &str) -> Result<Vec<ModelChange>, AppError> {
         require_id(conversation_id)?;
         let conn = self.lock()?;
@@ -470,6 +517,47 @@ mod tests {
                 .list_model_changes(&conversation.id)
                 .unwrap()
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_chat_can_move_to_another_provider() {
+        let temp = TempDb::open();
+        let conversation = temp
+            .db()
+            .insert_conversation(
+                "openai",
+                Some("Chat"),
+                "gpt-4o-mini",
+                "2026-01-01T00:00:00.000Z",
+                "2026-01-01T00:00:00.000Z",
+            )
+            .unwrap();
+        let updated = temp
+            .db()
+            .set_conversation_provider(&conversation.id, "anthropic", "claude-haiku")
+            .unwrap();
+        assert_eq!(updated.provider_id, "anthropic");
+        assert_eq!(updated.model, "claude-haiku");
+        let changes = temp.db().list_model_changes(&conversation.id).unwrap();
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].model, "Anthropic (Claude) · claude-haiku");
+        let again = temp
+            .db()
+            .set_conversation_provider(&conversation.id, "anthropic", "claude-haiku")
+            .unwrap();
+        assert_eq!(again.provider_id, "anthropic");
+        assert_eq!(
+            temp.db()
+                .list_model_changes(&conversation.id)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(
+            temp.db()
+                .set_conversation_provider(&conversation.id, "missing", "claude-haiku")
+                .is_err()
         );
     }
 }
