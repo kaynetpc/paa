@@ -10,6 +10,7 @@ import {
 import {
   getConversation,
   listModelChanges,
+  renameConversation,
   setConversationModel,
   setConversationUseProfile,
   touchConversation,
@@ -19,7 +20,7 @@ import { listProviderModels, providerLabel } from "../../lib/tauri/providers";
 import type { Conversation, ModelChange } from "../../types/conversation";
 import type { ModelInfo } from "../../types/provider";
 import type { ChatMessage } from "../../types/message";
-import { IconBack, IconSend, IconStop } from "../icons";
+import { IconBack, IconPencil, IconSend, IconStop } from "../icons";
 import { button, field, hint } from "./controls";
 import { MarkdownView } from "./MarkdownView";
 
@@ -53,7 +54,12 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel, onUseProfil
   const [proposal, setProposal] = useState<ProfileProposalCard | null>(null);
   const [proposalNotice, setProposalNotice] = useState("");
   const [profileBusy, setProfileBusy] = useState(false);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(conversation.title);
+  const [titleBusy, setTitleBusy] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+  const skipTitleSave = useRef(false);
+  const titleSave = useRef(false);
   const streaming = messages.some((message) => message.status === "streaming");
 
   useEffect(() => {
@@ -189,6 +195,60 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel, onUseProfil
     void sendText(draft, true);
   }
 
+  function beginTitleEdit() {
+    setTitleDraft(conversation.title);
+    setEditingTitle(true);
+    setError("");
+  }
+
+  async function commitTitle() {
+    if (skipTitleSave.current) {
+      skipTitleSave.current = false;
+      return;
+    }
+    if (titleSave.current) {
+      return;
+    }
+    titleSave.current = true;
+    const next = titleDraft.trim();
+    if (!next) {
+      setError("Enter a title.");
+      setEditingTitle(false);
+      titleSave.current = false;
+      return;
+    }
+    if ([...next].length > 120) {
+      setError("Use 120 characters or fewer.");
+      titleSave.current = false;
+      return;
+    }
+    if (next === conversation.title) {
+      setEditingTitle(false);
+      titleSave.current = false;
+      return;
+    }
+    setTitleBusy(true);
+    setError("");
+    try {
+      const updated = await renameConversation(conversation.id, next);
+      onTitle(updated.title);
+      setEditingTitle(false);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setTitleBusy(false);
+      titleSave.current = false;
+    }
+  }
+
+  function onTitleKey(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      skipTitleSave.current = true;
+      setEditingTitle(false);
+    }
+  }
+
   async function chooseModel(modelId: string) {
     if (!modelId || modelId === conversation.model || streaming || pending || switching) {
       return;
@@ -263,41 +323,69 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel, onUseProfil
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-3 border-b border-neutral-200 px-3 py-2">
-        <button type="button" className={button.quiet} aria-label="Back" title="Back" onClick={onBack}>
-          <IconBack />
-        </button>
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-sm font-medium">{conversation.title}</h2>
-          <label className="mt-1 flex min-w-0 items-center gap-2 text-xs text-neutral-500">
-            <span className="shrink-0">{providerLabel(conversation.providerId)}</span>
-            <select
-              className={`${field} min-w-0 flex-1 py-1 text-xs`}
-              value={conversation.model}
-              disabled={streaming || pending || switching}
-              onChange={(event) => void chooseModel(event.target.value)}
+      <div className="border-b border-neutral-200 px-3 py-2">
+        <div className="flex items-center gap-1">
+          <button type="button" className={button.quiet} aria-label="Back" title="Back" onClick={onBack}>
+            <IconBack />
+          </button>
+          {editingTitle ? (
+            <form
+              className="min-w-0 flex-1"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void commitTitle();
+              }}
             >
-              {modelOptions(models, conversation.model).map((model) => (
-                <option key={model.id} value={model.id}>
-                  {model.id}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="mt-1 flex items-center gap-2 text-xs text-neutral-600">
-            <input
-              type="checkbox"
-              className="h-3.5 w-3.5"
-              checked={conversation.useProfile}
-              disabled={profileBusy}
-              onChange={(event) => void toggleProfile(event.target.checked)}
-            />
-            Use PAA profile
-          </label>
-          {!conversation.useProfile && (
-            <p className={hint}>This chat leaves your profile out.</p>
+              <input
+                className={`${field} w-full`}
+                value={titleDraft}
+                aria-label="Chat title"
+                autoFocus
+                disabled={titleBusy}
+                onChange={(event) => setTitleDraft(event.target.value)}
+                onBlur={() => void commitTitle()}
+                onKeyDown={onTitleKey}
+              />
+            </form>
+          ) : (
+            <div className="flex min-w-0 flex-1 items-center gap-1">
+              <button
+                type="button"
+                className={button.quiet}
+                aria-label="Rename chat"
+                title="Rename chat"
+                onClick={beginTitleEdit}
+              >
+                <IconPencil />
+              </button>
+              <h2 className="truncate text-sm font-medium">{conversation.title}</h2>
+            </div>
           )}
         </div>
+        <div className="mt-2 flex items-center gap-2 pl-1">
+          <span className="w-24 shrink-0 truncate text-xs text-neutral-500">
+            {providerLabel(conversation.providerId)}
+          </span>
+          <ModelMenu
+            model={conversation.model}
+            models={modelOptions(models, conversation.model)}
+            disabled={streaming || pending || switching}
+            onSelect={(modelId) => void chooseModel(modelId)}
+          />
+        </div>
+        <label className="mt-2 flex items-center gap-2 pl-1 text-xs text-neutral-600">
+          <input
+            type="checkbox"
+            className="h-3.5 w-3.5"
+            checked={conversation.useProfile}
+            disabled={profileBusy}
+            onChange={(event) => void toggleProfile(event.target.checked)}
+          />
+          Use PAA profile
+        </label>
+        {!conversation.useProfile && (
+          <p className={`${hint} mt-1 pl-1`}>This chat leaves your profile out.</p>
+        )}
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
         {status === "loading" && <p className="text-sm text-neutral-500">Loading messages…</p>}
@@ -450,6 +538,100 @@ function MessageView({
         </button>
       )}
     </article>
+  );
+}
+
+function ModelMenu({
+  model,
+  models,
+  disabled,
+  onSelect,
+}: {
+  model: string;
+  models: ModelInfo[];
+  disabled: boolean;
+  onSelect: (modelId: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const rootRef = useRef<HTMLDivElement>(null);
+  const needle = query.trim().toLowerCase();
+  const visible = models.filter((item) => item.id.toLowerCase().includes(needle));
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    function onPointer(event: MouseEvent) {
+      if (!rootRef.current?.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    }
+    function onKey(event: globalThis.KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={rootRef} className="relative min-w-0 flex-1">
+      <button
+        type="button"
+        className={`${field} flex w-full items-center justify-between gap-2 py-1 text-left text-xs`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={() => {
+          setQuery("");
+          setOpen((current) => !current);
+        }}
+      >
+        <span className="truncate">{model || "Choose a model"}</span>
+        <span aria-hidden="true">▾</span>
+      </button>
+      {open && (
+        <div className="absolute top-full right-0 left-0 z-20 mt-1 rounded-md border border-neutral-200 bg-white shadow-md">
+          <input
+            className={`${field} m-2 w-[calc(100%-1rem)] text-xs`}
+            value={query}
+            placeholder="Search models"
+            aria-label="Search models"
+            autoFocus
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <ul role="listbox" className="max-h-40 overflow-auto pb-1">
+            {visible.length === 0 && (
+              <li className="px-3 py-2 text-xs text-neutral-500">No matching models.</li>
+            )}
+            {visible.map((item) => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={item.id === model}
+                  className={`block w-full truncate px-3 py-1.5 text-left text-xs hover:bg-neutral-50 ${
+                    item.id === model ? "font-medium" : ""
+                  }`}
+                  onClick={() => {
+                    setOpen(false);
+                    onSelect(item.id);
+                  }}
+                >
+                  {item.id}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }
 

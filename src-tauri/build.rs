@@ -15,6 +15,7 @@ fn main() {
             "conversation_list",
             "conversation_get",
             "conversation_delete",
+            "conversation_rename",
             "conversation_set_use_profile",
             "conversation_touch",
             "conversation_set_model",

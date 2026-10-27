@@ -12,6 +12,10 @@ export function listConversations(
   return invoke<Page<Conversation>>("conversation_list", { cursor, limit });
 }
 
+export function renameConversation(id: string, title: string): Promise<Conversation> {
+  return invoke<Conversation>("conversation_rename", { id, title });
+}
+
 export function deleteConversation(id: string): Promise<void> {
   return invoke("conversation_delete", { id });
 }
