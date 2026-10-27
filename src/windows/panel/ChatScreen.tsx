@@ -8,6 +8,7 @@ import {
   type ChatDelta,
 } from "../../lib/tauri/chat";
 import { getConversation, listModelChanges, setConversationModel } from "../../lib/tauri/conversations";
+import { addProfileNote, applyProfileProposal } from "../../lib/tauri/profile";
 import { listProviderModels, providerLabel } from "../../lib/tauri/providers";
 import type { Conversation, ModelChange } from "../../types/conversation";
 import type { ModelInfo } from "../../types/provider";
@@ -15,6 +16,14 @@ import type { ChatMessage } from "../../types/message";
 import { IconBack, IconSend, IconStop } from "../icons";
 import { button, field, hint } from "./controls";
 import { MarkdownView } from "./MarkdownView";
+
+type ProfileProposalCard = {
+  assistantMessageId: string;
+  displayName: string;
+  email: string;
+  about: string;
+  cv: string;
+};
 
 type ChatScreenProps = {
   conversation: Conversation;
@@ -33,6 +42,9 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel }: ChatScree
   const [pending, setPending] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState("");
+  const [savedIdeas, setSavedIdeas] = useState<Record<string, boolean>>({});
+  const [proposal, setProposal] = useState<ProfileProposalCard | null>(null);
+  const [proposalNotice, setProposalNotice] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
   const streaming = messages.some((message) => message.status === "streaming");
 
@@ -77,6 +89,10 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel }: ChatScree
       }),
       listen("chat://cancelled", () => {
         reload();
+      }),
+      listen<ProfileProposalCard>("profile://proposal", (event) => {
+        setProposal(event.payload);
+        setProposalNotice("");
       }),
     ]).then((unlisten) => {
       if (!active) {
@@ -178,6 +194,30 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel }: ChatScree
     }
   }
 
+  async function saveIdea(messageId: string, content: string) {
+    setError("");
+    try {
+      await addProfileNote(content, conversation.id);
+      setSavedIdeas((current) => ({ ...current, [messageId]: true }));
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
+  }
+
+  async function applyProposal() {
+    if (!proposal) {
+      return;
+    }
+    setError("");
+    try {
+      await applyProfileProposal(proposal);
+      setProposal(null);
+      setProposalNotice("Profile updated on this machine.");
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
+  }
+
   async function stop() {
     try {
       await chatCancel(conversation.id);
@@ -216,6 +256,11 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel }: ChatScree
               ))}
             </select>
           </label>
+          <p className={hint}>
+            {conversation.useProfile
+              ? "This chat uses your PAA profile."
+              : "This chat leaves the PAA profile out."}
+          </p>
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
@@ -243,6 +288,12 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel }: ChatScree
               <MessageView
                 key={item.message.id}
                 message={item.message}
+                saved={Boolean(savedIdeas[item.message.id])}
+                onSave={
+                  item.message.role === "user" && item.message.content
+                    ? () => void saveIdea(item.message.id, item.message.content)
+                    : undefined
+                }
                 onRetry={
                   item.message.status === "failed" && !streaming && !pending
                     ? () => {
@@ -260,6 +311,26 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel }: ChatScree
         <div ref={endRef} />
       </div>
       {error && <p className="px-4 text-sm text-red-700">{error}</p>}
+      {proposal && (
+        <div className="mx-4 mb-2 rounded-lg border border-neutral-200 px-3 py-2">
+          <p className="text-sm font-medium">Update PAA profile?</p>
+          {proposal.displayName && <p className="mt-1 text-sm">Name: {proposal.displayName}</p>}
+          {proposal.email && <p className="mt-1 text-sm">Email: {proposal.email}</p>}
+          {proposal.about && <p className="mt-1 whitespace-pre-wrap text-sm">About: {proposal.about}</p>}
+          {proposal.cv && (
+            <p className="mt-1 whitespace-pre-wrap text-sm">CV: {proposal.cv.slice(0, 180)}</p>
+          )}
+          <div className="mt-2 flex gap-2">
+            <button type="button" className={button.primary} onClick={() => void applyProposal()}>
+              Apply
+            </button>
+            <button type="button" className={button.quiet} onClick={() => setProposal(null)}>
+              Not now
+            </button>
+          </div>
+        </div>
+      )}
+      {proposalNotice && <p className={`${hint} px-4`}>{proposalNotice}</p>}
       <form
         className="flex items-end gap-2 border-t border-neutral-200 px-4 py-3"
         onSubmit={(event) => {
@@ -295,7 +366,17 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel }: ChatScree
   );
 }
 
-function MessageView({ message, onRetry }: { message: ChatMessage; onRetry?: () => void }) {
+function MessageView({
+  message,
+  saved,
+  onSave,
+  onRetry,
+}: {
+  message: ChatMessage;
+  saved?: boolean;
+  onSave?: () => void;
+  onRetry?: () => void;
+}) {
   const mine = message.role === "user";
   const failed = message.status === "failed" ? messageError(message.errorCode) : "";
   return (
@@ -312,11 +393,11 @@ function MessageView({ message, onRetry }: { message: ChatMessage; onRetry?: () 
             : "max-w-[90%] rounded-2xl bg-neutral-100 px-3 py-2 text-sm text-neutral-900"
         }
       >
-        {message.role === "assistant" && message.content ? (
-          <MarkdownView source={message.content} />
+        {message.role === "assistant" && shownReply(message.content) ? (
+          <MarkdownView source={shownReply(message.content)} />
         ) : (
           <p className="whitespace-pre-wrap">
-            {message.content || (message.status === "streaming" ? "…" : "")}
+            {shownReply(message.content) || (message.status === "streaming" ? "…" : "")}
           </p>
         )}
         {message.status === "cancelled" && <p className="mt-1 text-xs text-neutral-500">Stopped</p>}
@@ -327,8 +408,18 @@ function MessageView({ message, onRetry }: { message: ChatMessage; onRetry?: () 
           </button>
         )}
       </div>
+      {onSave && (
+        <button type="button" className={button.quiet} disabled={saved} onClick={onSave}>
+          {saved ? "Saved to profile" : "Save idea"}
+        </button>
+      )}
     </article>
   );
+}
+
+function shownReply(content: string): string {
+  const at = content.indexOf("```paa-profile");
+  return at === -1 ? content : content.slice(0, at).trimEnd();
 }
 
 function modelOptions(models: ModelInfo[], current: string): ModelInfo[] {

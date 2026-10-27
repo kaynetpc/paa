@@ -70,6 +70,21 @@ impl ChatEvents for TauriChatEvents {
             },
         );
     }
+
+    fn profile_proposal(
+        &self,
+        assistant_message_id: &str,
+        proposal: &crate::profile_source::ProfileProposal,
+    ) {
+        emit(
+            &self.app,
+            "profile://proposal",
+            ProfileProposalEvent {
+                assistant_message_id,
+                proposal,
+            },
+        );
+    }
 }
 
 fn emit<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: T) {
@@ -111,6 +126,14 @@ struct ChatErrorEvent {
 struct ChatCancelled {
     assistant_message_id: String,
     text: String,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProfileProposalEvent<'a> {
+    assistant_message_id: &'a str,
+    #[serde(flatten)]
+    proposal: &'a crate::profile_source::ProfileProposal,
 }
 
 #[tauri::command]

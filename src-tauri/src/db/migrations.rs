@@ -15,6 +15,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), AppError> {
     conn.execute_batch(BOOTSTRAP).map_err(db_err)?;
     apply(conn, 1, include_str!("sql/001_initial.sql"))?;
     apply(conn, 2, include_str!("sql/002_model_changes.sql"))?;
+    apply(conn, 3, include_str!("sql/003_profile.sql"))?;
     Ok(())
 }
 
@@ -47,15 +48,18 @@ mod tests {
     #[test]
     fn migration_runs_once() {
         let mut temp = TempDb::open();
-        assert_eq!(count(&temp), 2);
+        assert_eq!(count(&temp), 3);
         let tables = table_names(&temp);
         assert!(tables.contains(&"settings".to_string()));
         assert!(tables.contains(&"providers".to_string()));
         assert!(tables.contains(&"conversations".to_string()));
         assert!(tables.contains(&"messages".to_string()));
         assert!(tables.contains(&"model_changes".to_string()));
+        assert!(tables.contains(&"profile".to_string()));
+        assert!(tables.contains(&"profile_documents".to_string()));
+        assert!(tables.contains(&"profile_notes".to_string()));
         temp.reopen();
-        assert_eq!(count(&temp), 2);
+        assert_eq!(count(&temp), 3);
     }
 
     fn count(temp: &TempDb) -> i64 {

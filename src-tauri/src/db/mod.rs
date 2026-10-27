@@ -1,6 +1,7 @@
 mod conversations;
 mod messages;
 mod migrations;
+mod profile;
 mod providers;
 mod settings;
 
@@ -17,6 +18,7 @@ use crate::error::AppError;
 pub(crate) use conversations::DEFAULT_TITLE;
 pub use conversations::{Conversation, ModelChange};
 pub use messages::Message;
+pub use profile::{Profile, ProfileNote};
 pub use settings::{Settings, SettingsPatch};
 
 #[derive(Debug, Serialize)]
@@ -316,7 +318,7 @@ mod tests {
         let info = temp.db().storage_info(&temp.path()).unwrap();
         assert_eq!(info.conversation_count, 1);
         assert!(info.bytes > 0);
-        assert_eq!(temp.db().migration_version().unwrap(), 2);
+        assert_eq!(temp.db().migration_version().unwrap(), 3);
         let json = serde_json::to_string(&info).unwrap();
         assert!(!json.contains("secret-body-not-in-storage"));
         assert!(json.contains("paa.sqlite"));

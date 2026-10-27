@@ -2,6 +2,7 @@ mod app;
 mod chat;
 mod conversations;
 mod ops;
+mod profile;
 mod providers;
 mod settings;
 mod shell;
@@ -32,6 +33,15 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         chat::chat_cancel,
         ops::storage_info,
         ops::diagnostics_info,
+        profile::profile_get,
+        profile::profile_save,
+        profile::profile_set_document,
+        profile::profile_clear_document,
+        profile::profile_add_note,
+        profile::profile_delete_note,
+        profile::profile_extract_url,
+        profile::profile_extract_cv,
+        profile::profile_apply_proposal,
         shell::shell_open_panel,
         shell::shell_hide_panel,
         shell::shell_quit,

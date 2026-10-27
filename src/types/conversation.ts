@@ -5,6 +5,7 @@ export type Conversation = {
   model: string;
   createdAt: string;
   updatedAt: string;
+  useProfile: boolean;
 };
 
 export type ModelChange = {

@@ -55,6 +55,12 @@ pub trait ChatEvents: Send + Sync {
     fn done(&self, assistant_message_id: &str, usage: &Usage);
     fn error(&self, assistant_message_id: &str, error: AppError);
     fn cancelled(&self, assistant_message_id: &str, text: &str);
+    fn profile_proposal(
+        &self,
+        _assistant_message_id: &str,
+        _proposal: &crate::profile_source::ProfileProposal,
+    ) {
+    }
 }
 
 pub struct ChatContext {
@@ -224,9 +230,20 @@ fn stream_turn(job: &Job, sink: &mut EmittingSink) -> Result<Usage, AppError> {
             content: message.content,
         })
         .collect();
+    let profile = job.db.prompt_block_for(&job.conversation_id)?;
+    let preface = if crate::profile_source::wants_profile_update(&job.user_text) {
+        Some(crate::profile_source::update_preface(&job.user_text))
+    } else {
+        None
+    };
     let request = ChatRequest {
         model: job.model.clone(),
-        messages: assemble(&history, &job.user_text),
+        messages: assemble(
+            &history,
+            &job.user_text,
+            profile.as_deref(),
+            preface.as_deref(),
+        ),
     };
     job.provider.stream_chat(&key, &request, sink, &job.cancel)
 }
@@ -234,9 +251,15 @@ fn stream_turn(job: &Job, sink: &mut EmittingSink) -> Result<Usage, AppError> {
 fn settle(job: &Job, partial: &str, outcome: Result<Usage, AppError>) {
     match outcome {
         Ok(usage) => {
+            let (visible, proposal) = if crate::profile_source::wants_profile_update(&job.user_text)
+            {
+                crate::profile_source::split_profile_proposal(partial)
+            } else {
+                (partial.to_string(), None)
+            };
             if let Err(error) = job.db.finish_message(
                 &job.assistant_id,
-                partial,
+                &visible,
                 "complete",
                 None,
                 usage.prompt_tokens,
@@ -247,6 +270,9 @@ fn settle(job: &Job, partial: &str, outcome: Result<Usage, AppError>) {
                 return;
             }
             let _ = job.db.touch_conversation(&job.conversation_id);
+            if let Some(proposal) = proposal {
+                job.events.profile_proposal(&job.assistant_id, &proposal);
+            }
             job.events.done(&job.assistant_id, &usage);
         }
         Err(AppError::Cancelled) => {
@@ -509,6 +535,90 @@ mod tests {
             message(temp.db(), &conversation.id, &accepted.user_message_id).content,
             "Hello"
         );
+    }
+
+    #[test]
+    fn the_profile_goes_out_with_the_request_and_stays_out_of_the_stored_message() {
+        let temp = TempDb::open();
+        temp.db()
+            .save_profile("Ada Lovelace", "ada@example.com", "Writes notes.")
+            .unwrap();
+        temp.db()
+            .set_document("resume", "Notes", "Built analytical engines.")
+            .unwrap();
+        let chat = conversation(&temp);
+        let script = std::sync::Arc::new(Script {
+            seen: std::sync::Mutex::new(Vec::new()),
+            mode: Mode::Words(vec!["Noted".to_string()]),
+            started: AtomicBool::new(false),
+        });
+        let accepted = send(
+            context(&temp, script.clone(), std::sync::Arc::new(Log::default())),
+            &chat.id,
+            "Hello there",
+        )
+        .unwrap();
+        let _ = wait_until_settled(temp.db(), &chat.id, &accepted.assistant_message_id);
+        let user = message(temp.db(), &chat.id, &accepted.user_message_id);
+        assert_eq!(user.content, "Hello there");
+        assert!(!user.content.contains("Ada Lovelace"));
+        let seen = script.seen.lock().unwrap().clone();
+        assert!(
+            seen.iter()
+                .any(|turn| turn.content.contains("Ada Lovelace"))
+        );
+        assert!(
+            seen.iter()
+                .any(|turn| turn.content.contains("analytical engines"))
+        );
+        assert!(seen.iter().any(|turn| turn.content == "Hello there"));
+
+        let private_chat = conversation(&temp);
+        temp.db().set_use_profile(&private_chat.id, false).unwrap();
+        let private = std::sync::Arc::new(Script {
+            seen: std::sync::Mutex::new(Vec::new()),
+            mode: Mode::Words(vec!["Quiet".to_string()]),
+            started: AtomicBool::new(false),
+        });
+        let accepted = send(
+            context(&temp, private.clone(), std::sync::Arc::new(Log::default())),
+            &private_chat.id,
+            "Private note",
+        )
+        .unwrap();
+        let _ = wait_until_settled(temp.db(), &private_chat.id, &accepted.assistant_message_id);
+        let seen = private.seen.lock().unwrap().clone();
+        assert!(
+            seen.iter()
+                .all(|turn| !turn.content.contains("Ada Lovelace"))
+        );
+        assert!(seen.iter().any(|turn| turn.content == "Private note"));
+    }
+
+    #[test]
+    fn an_update_request_keeps_the_proposal_out_of_the_stored_reply() {
+        let temp = TempDb::open();
+        let chat = conversation(&temp);
+        let reply = "I'll update that.\n```paa-profile\n{\"name\":\"Ada Lovelace\",\"email\":\"\",\"about\":\"\",\"cv\":\"\"}\n```";
+        let script = std::sync::Arc::new(Script {
+            seen: std::sync::Mutex::new(Vec::new()),
+            mode: Mode::Words(vec![reply.to_string()]),
+            started: AtomicBool::new(false),
+        });
+        let accepted = send(
+            context(&temp, script.clone(), std::sync::Arc::new(Log::default())),
+            &chat.id,
+            "Please update my PAA profile. My name is Ada Lovelace.",
+        )
+        .unwrap();
+        let assistant = wait_until_settled(temp.db(), &chat.id, &accepted.assistant_message_id);
+        assert_eq!(assistant.content, "I'll update that.");
+        assert!(!assistant.content.contains("paa-profile"));
+        let user = message(temp.db(), &chat.id, &accepted.user_message_id);
+        assert!(user.content.contains("update my PAA profile"));
+        assert!(!user.content.contains("paa-profile"));
+        let seen = script.seen.lock().unwrap().clone();
+        assert!(seen.iter().any(|turn| turn.content.contains("paa-profile")));
     }
 
     #[test]

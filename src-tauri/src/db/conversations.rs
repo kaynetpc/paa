@@ -19,14 +19,27 @@ pub struct Conversation {
     pub model: String,
     pub created_at: String,
     pub updated_at: String,
+    pub use_profile: bool,
 }
 
+const CONVERSATION_COLUMNS: &str =
+    "id, title, provider_id, model, created_at, updated_at, use_profile";
+
 impl Database {
-    pub fn create_conversation(&self, title: Option<&str>) -> Result<Conversation, AppError> {
+    pub fn create_conversation(
+        &self,
+        title: Option<&str>,
+        use_profile: bool,
+    ) -> Result<Conversation, AppError> {
         let provider_id = self.settings()?.active_provider;
         let model = self.provider_default_model(&provider_id)?;
         let stamp = now();
-        self.insert_conversation(&provider_id, title, &model, &stamp, &stamp)
+        let conversation = self.insert_conversation(&provider_id, title, &model, &stamp, &stamp)?;
+        if use_profile {
+            return Ok(conversation);
+        }
+        self.set_use_profile(&conversation.id, false)?;
+        self.get_conversation(&conversation.id)
     }
 
     pub(crate) fn insert_conversation(
@@ -44,6 +57,7 @@ impl Database {
             model: model.to_string(),
             created_at: created_at.to_string(),
             updated_at: updated_at.to_string(),
+            use_profile: true,
         };
         let conn = self.lock()?;
         conn.execute(
@@ -71,13 +85,13 @@ impl Database {
         let (stamp, id) = cursor_parts(cursor)?;
         let conn = self.lock()?;
         let mut stmt = conn
-            .prepare(
-                "SELECT id, title, provider_id, model, created_at, updated_at
+            .prepare(&format!(
+                "SELECT {CONVERSATION_COLUMNS}
                  FROM conversations
                  WHERE (?1 IS NULL OR updated_at < ?1 OR (updated_at = ?1 AND id < ?2))
                  ORDER BY updated_at DESC, id DESC
                  LIMIT ?3",
-            )
+            ))
             .map_err(db_err)?;
         let mut items = stmt
             .query_map(
@@ -96,8 +110,7 @@ impl Database {
         require_id(id)?;
         let conn = self.lock()?;
         conn.query_row(
-            "SELECT id, title, provider_id, model, created_at, updated_at
-             FROM conversations WHERE id = ?1",
+            &format!("SELECT {CONVERSATION_COLUMNS} FROM conversations WHERE id = ?1"),
             [id],
             map_conversation,
         )
@@ -130,6 +143,23 @@ impl Database {
         let changed = conn
             .execute("DELETE FROM conversations WHERE id = ?1", [id])
             .map_err(db_err)?;
+        if changed == 0 {
+            Err(AppError::InvalidConfig)
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn set_use_profile(&self, id: &str, use_profile: bool) -> Result<(), AppError> {
+        require_id(id)?;
+        let changed = {
+            let conn = self.lock()?;
+            conn.execute(
+                "UPDATE conversations SET use_profile = ?1 WHERE id = ?2",
+                rusqlite::params![i64::from(use_profile), id],
+            )
+            .map_err(db_err)?
+        };
         if changed == 0 {
             Err(AppError::InvalidConfig)
         } else {
@@ -219,6 +249,7 @@ fn map_conversation(row: &rusqlite::Row<'_>) -> rusqlite::Result<Conversation> {
         model: row.get(3)?,
         created_at: row.get(4)?,
         updated_at: row.get(5)?,
+        use_profile: row.get::<_, i64>(6)? != 0,
     })
 }
 
@@ -365,7 +396,7 @@ mod tests {
         let stored = temp.db().get_conversation(&newest.id).unwrap();
         assert_eq!(stored.title, "renamed");
         assert_eq!(
-            temp.db().create_conversation(None).unwrap().title,
+            temp.db().create_conversation(None, true).unwrap().title,
             "New conversation"
         );
     }
@@ -380,7 +411,7 @@ mod tests {
         assert!(temp.db().delete_conversation("missing").is_err());
         assert!(
             temp.db()
-                .create_conversation(Some(&"x".repeat(121)))
+                .create_conversation(Some(&"x".repeat(121)), true)
                 .is_err()
         );
     }

@@ -7,8 +7,10 @@ use crate::error::AppError;
 pub fn conversation_create(
     gate: State<'_, DbGate>,
     title: Option<String>,
+    use_profile: Option<bool>,
 ) -> Result<Conversation, AppError> {
-    gate.wait()?.create_conversation(title.as_deref())
+    gate.wait()?
+        .create_conversation(title.as_deref(), use_profile.unwrap_or(true))
 }
 
 #[tauri::command]

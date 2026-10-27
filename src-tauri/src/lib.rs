@@ -4,6 +4,7 @@ mod commands;
 mod db;
 mod error;
 mod keystore;
+mod profile_source;
 mod providers;
 mod security;
 mod windows;

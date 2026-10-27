@@ -17,11 +17,14 @@ import { ChatScreen } from "./ChatScreen";
 import { button } from "./controls";
 import { ConfirmAction } from "./ConfirmAction";
 import { SettingsScreen } from "./SettingsScreen";
+import { ProfileScreen } from "./ProfileScreen";
 import { SetupScreen } from "./SetupScreen";
 import { ThemeBar } from "./ThemeBar";
 
 export function PanelWindow() {
-  const [view, setView] = useState<"loading" | "setup" | "home" | "settings" | "error">("loading");
+  const [view, setView] = useState<"loading" | "setup" | "home" | "settings" | "profile" | "error">(
+    "loading",
+  );
   const [providerId, setProviderId] = useState("openai");
   const [hasKey, setHasKey] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
@@ -111,6 +114,15 @@ export function PanelWindow() {
           <h1 className="text-sm font-medium">PAA</h1>
         </div>
         <div className="flex items-center gap-1">
+          {view === "home" && !chat && (
+            <button
+              type="button"
+              className={button.quiet}
+              onClick={() => setView("profile")}
+            >
+              Profile
+            </button>
+          )}
           {view === "home" && (
             <button
               type="button"
@@ -142,6 +154,7 @@ export function PanelWindow() {
           onFinished={() => setView("home")}
         />
       )}
+      {view === "profile" && <ProfileScreen onBack={() => setView("home")} />}
       {view === "settings" && (
         <SettingsScreen
           appearance={appearance}
@@ -197,6 +210,7 @@ function ConversationList({
   const [cursor, setCursor] = useState<string | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  const [useProfile, setUseProfile] = useState(true);
 
   useEffect(() => {
     let active = true;
@@ -221,7 +235,7 @@ function ConversationList({
 
   async function create() {
     try {
-      const created = await createConversation();
+      const created = await createConversation(undefined, useProfile);
       onOpen(created);
     } catch {
       setStatus("error");
@@ -258,8 +272,15 @@ function ConversationList({
         onAppearance={onAppearance}
         onColors={onColors}
       />
-      <div className="flex items-center justify-between px-4 py-3">
-        <p className="text-sm text-neutral-500">Conversations</p>
+      <div className="flex items-center justify-between gap-3 px-4 py-3">
+        <label className="flex items-center gap-2 text-sm text-neutral-600">
+          <input
+            type="checkbox"
+            checked={useProfile}
+            onChange={(event) => setUseProfile(event.target.checked)}
+          />
+          Use PAA profile
+        </label>
         <button type="button" className={button.primary} onClick={() => void create()}>
           New
         </button>
@@ -299,7 +320,8 @@ function ConversationList({
                       <span className="block truncate text-sm">{item.title}</span>
                       {item.model && (
                         <span className="block truncate text-xs text-neutral-500">
-                          {providerLabel(item.providerId)} · {item.model}
+                          {item.useProfile ? "Profile" : "No profile"} · {providerLabel(item.providerId)} ·{" "}
+                          {item.model}
                         </span>
                       )}
                     </button>

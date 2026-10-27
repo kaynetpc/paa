@@ -255,7 +255,7 @@ mod tests {
     #[test]
     fn delete_removes_messages_and_restart_marks_streaming_failed() {
         let mut temp = TempDb::open();
-        let conversation = temp.db().create_conversation(Some("Chat")).unwrap();
+        let conversation = temp.db().create_conversation(Some("Chat"), true).unwrap();
         let older = temp
             .db()
             .insert_message_at(

@@ -1,8 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Conversation, ModelChange, Page } from "../../types/conversation";
 
-export function createConversation(title?: string): Promise<Conversation> {
-  return invoke<Conversation>("conversation_create", { title: title ?? null });
+export function createConversation(title?: string, useProfile = true): Promise<Conversation> {
+  return invoke<Conversation>("conversation_create", { title: title ?? null, useProfile });
 }
 
 export function listConversations(

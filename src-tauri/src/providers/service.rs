@@ -285,7 +285,7 @@ mod tests {
 
         let selected = set_model(temp.db(), &secrets, "openai", "gpt-4o-mini").unwrap();
         assert_eq!(selected.model.as_deref(), Some("gpt-4o-mini"));
-        let created = temp.db().create_conversation(Some("Hello")).unwrap();
+        let created = temp.db().create_conversation(Some("Hello"), true).unwrap();
         assert_eq!(created.provider_id, "openai");
         assert_eq!(created.model, "gpt-4o-mini");
 
@@ -357,7 +357,7 @@ mod tests {
 
         let selected = set_model(temp.db(), &secrets, "openrouter", "openai/gpt-4o").unwrap();
         assert_eq!(selected.model.as_deref(), Some("openai/gpt-4o"));
-        let created = temp.db().create_conversation(None).unwrap();
+        let created = temp.db().create_conversation(None, true).unwrap();
         assert_eq!(created.provider_id, "openrouter");
         assert_eq!(created.model, "openai/gpt-4o");
 
