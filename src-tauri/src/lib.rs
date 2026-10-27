@@ -1,3 +1,4 @@
+mod catalog;
 mod chat;
 mod commands;
 mod db;

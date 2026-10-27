@@ -4,6 +4,8 @@ import { errorMessage } from "../../lib/error-message";
 import { diagnosticsInfo, storageInfo } from "../../lib/tauri/ops";
 import {
   listProviderModels,
+  providerCatalog,
+  providerLabel,
   providerStatus,
   removeProviderKey,
   saveProviderKey,
@@ -11,7 +13,7 @@ import {
 } from "../../lib/tauri/providers";
 import { settingsGet, settingsUpdate } from "../../lib/tauri/settings";
 import type { DiagnosticsInfo, StorageInfo } from "../../types/ops";
-import type { ModelInfo, ProviderStatus } from "../../types/provider";
+import type { ModelInfo, ProviderChoice, ProviderStatus } from "../../types/provider";
 import type { Appearance, Settings } from "../../types/settings";
 import { button, field } from "./controls";
 
@@ -41,13 +43,17 @@ export function SettingsScreen({ onBack, onKeyRemoved }: SettingsScreenProps) {
 
   useEffect(() => {
     let active = true;
-    Promise.all([settingsGet(), providerStatus(), storageInfo(), diagnosticsInfo()])
-      .then(([settings, provider, storage, diagnostics]) => ({
-        settings,
-        provider,
-        storage,
-        diagnostics,
-      }))
+    settingsGet()
+      .then((settings) =>
+        Promise.all([providerStatus(settings.activeProvider), storageInfo(), diagnosticsInfo()]).then(
+          ([provider, storage, diagnostics]) => ({
+            settings,
+            provider,
+            storage,
+            diagnostics,
+          }),
+        ),
+      )
       .then((next) => {
         if (!active) {
           return;
@@ -91,7 +97,19 @@ export function SettingsScreen({ onBack, onKeyRemoved }: SettingsScreenProps) {
           <div className="flex flex-col gap-6">
             <ProviderSection
               provider={loaded.provider}
-              onProvider={(provider) => setLoaded({ ...loaded, provider })}
+              onProvider={(status) =>
+                setLoaded({
+                  ...loaded,
+                  provider: status,
+                  settings: status.model
+                    ? {
+                        ...loaded.settings,
+                        activeProvider: status.providerId,
+                        setupComplete: true,
+                      }
+                    : loaded.settings,
+                })
+              }
               onKeyRemoved={onKeyRemoved}
             />
             <AppearanceSection
@@ -132,17 +150,32 @@ function ProviderSection({
   onProvider: (provider: ProviderStatus) => void;
   onKeyRemoved: () => void;
 }) {
+  const [choices, setChoices] = useState<ProviderChoice[]>([]);
   const [key, setKey] = useState("");
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    providerCatalog()
+      .then((next) => {
+        if (active) {
+          setChoices(next);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
     if (!provider.hasKey) {
       return;
     }
     let active = true;
-    listProviderModels()
+    listProviderModels(provider.providerId)
       .then((next) => {
         if (!active) {
           return;
@@ -158,7 +191,29 @@ function ProviderSection({
     return () => {
       active = false;
     };
-  }, [provider.hasKey]);
+  }, [provider.hasKey, provider.providerId]);
+
+  async function switchProvider(id: string) {
+    if (id === provider.providerId || busy) {
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setKey("");
+    setModels([]);
+    try {
+      const status = await providerStatus(id);
+      if (status.hasKey && status.model) {
+        onProvider(await setProviderModel(id, status.model));
+      } else {
+        onProvider(status);
+      }
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function saveKey() {
     const next = key.trim();
@@ -168,10 +223,10 @@ function ProviderSection({
     setBusy(true);
     setError("");
     try {
-      const saved = await saveProviderKey(next);
+      const saved = await saveProviderKey(provider.providerId, next);
       setKey("");
       onProvider(saved);
-      const listed = await listProviderModels();
+      const listed = await listProviderModels(provider.providerId);
       setModels(listed);
     } catch (cause) {
       setError(errorMessage(cause));
@@ -184,7 +239,7 @@ function ProviderSection({
     setBusy(true);
     setError("");
     try {
-      onProvider(await setProviderModel(modelId));
+      onProvider(await setProviderModel(provider.providerId, modelId));
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -196,8 +251,13 @@ function ProviderSection({
     setBusy(true);
     setError("");
     try {
-      await removeProviderKey();
-      onKeyRemoved();
+      await removeProviderKey(provider.providerId);
+      const settings = await settingsGet();
+      if (!settings.setupComplete) {
+        onKeyRemoved();
+        return;
+      }
+      onProvider(await providerStatus(settings.activeProvider));
     } catch (cause) {
       setError(errorMessage(cause));
       setBusy(false);
@@ -208,14 +268,31 @@ function ProviderSection({
     provider.model && !models.some((model) => model.id === provider.model)
       ? [{ id: provider.model }, ...models]
       : models;
+  const name = choices.find((choice) => choice.id === provider.providerId)?.name ?? providerLabel(provider.providerId);
 
   return (
     <section className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">Provider</h3>
+      <label className="flex flex-col gap-1 text-sm">
+        Provider
+        <select
+          className={field}
+          value={provider.providerId}
+          disabled={busy}
+          onChange={(event) => void switchProvider(event.target.value)}
+        >
+          {choices.length === 0 && <option value={provider.providerId}>{name}</option>}
+          {choices.map((choice) => (
+            <option key={choice.id} value={choice.id}>
+              {choice.name}
+            </option>
+          ))}
+        </select>
+      </label>
       {provider.hasKey && provider.hint ? (
         <p className="text-sm text-neutral-700">Saved key ending in {provider.hint}</p>
       ) : (
-        <p className="text-sm text-neutral-500">No key saved.</p>
+        <p className="text-sm text-neutral-500">No key saved for {name}.</p>
       )}
       <form
         className="flex flex-col gap-2"
@@ -258,7 +335,9 @@ function ProviderSection({
               </option>
             ))}
           </select>
-          <span className="text-xs text-neutral-500">New conversations use this model.</span>
+          <span className="text-xs text-neutral-500">
+            New conversations use {name} with this model.
+          </span>
         </label>
       )}
       {error && <p className="text-sm text-red-700">{error}</p>}

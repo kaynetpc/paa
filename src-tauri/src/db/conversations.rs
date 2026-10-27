@@ -4,8 +4,6 @@ use serde::Serialize;
 use crate::error::AppError;
 
 use super::{Database, Page, db_err, new_id, now};
-
-const DEFAULT_PROVIDER_ID: &str = "openai";
 pub(crate) const DEFAULT_TITLE: &str = "New conversation";
 const TITLE_LIMIT: usize = 120;
 const DEFAULT_PAGE: u32 = 30;
@@ -25,13 +23,15 @@ pub struct Conversation {
 
 impl Database {
     pub fn create_conversation(&self, title: Option<&str>) -> Result<Conversation, AppError> {
-        let model = self.provider_default_model(DEFAULT_PROVIDER_ID)?;
+        let provider_id = self.settings()?.active_provider;
+        let model = self.provider_default_model(&provider_id)?;
         let stamp = now();
-        self.insert_conversation(title, &model, &stamp, &stamp)
+        self.insert_conversation(&provider_id, title, &model, &stamp, &stamp)
     }
 
     pub(crate) fn insert_conversation(
         &self,
+        provider_id: &str,
         title: Option<&str>,
         model: &str,
         created_at: &str,
@@ -40,7 +40,7 @@ impl Database {
         let conversation = Conversation {
             id: new_id(),
             title: clean_title(title, true)?,
-            provider_id: DEFAULT_PROVIDER_ID.to_string(),
+            provider_id: provider_id.to_string(),
             model: model.to_string(),
             created_at: created_at.to_string(),
             updated_at: updated_at.to_string(),
@@ -243,6 +243,7 @@ mod tests {
         let mut temp = TempDb::open();
         temp.db()
             .insert_conversation(
+                "openai",
                 Some(" oldest "),
                 "",
                 "2026-01-01T00:00:00.000Z",
@@ -251,6 +252,7 @@ mod tests {
             .unwrap();
         temp.db()
             .insert_conversation(
+                "openai",
                 Some("middle"),
                 "",
                 "2026-01-02T00:00:00.000Z",
@@ -260,6 +262,7 @@ mod tests {
         let newest = temp
             .db()
             .insert_conversation(
+                "openai",
                 Some("newest"),
                 "",
                 "2026-01-03T00:00:00.000Z",

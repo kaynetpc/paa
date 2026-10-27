@@ -1,10 +1,16 @@
 use tauri::State;
 use zeroize::Zeroizing;
 
+use crate::catalog;
 use crate::db::DbGate;
 use crate::error::AppError;
 use crate::keystore::Secrets;
 use crate::providers::{self, ModelInfo, ProviderRegistry, ProviderStatus};
+
+#[tauri::command]
+pub fn provider_catalog() -> Vec<catalog::ProviderChoice> {
+    catalog::PROVIDERS.to_vec()
+}
 
 #[tauri::command]
 pub fn provider_status(

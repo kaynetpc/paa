@@ -6,7 +6,7 @@ import {
   listConversations,
 } from "../../lib/tauri/conversations";
 import { appStatus } from "../../lib/tauri/app";
-import { providerStatus } from "../../lib/tauri/providers";
+import { providerLabel, providerStatus } from "../../lib/tauri/providers";
 import { settingsGet } from "../../lib/tauri/settings";
 import { hidePanel, quitApp } from "../../lib/tauri/shell";
 import type { Conversation } from "../../types/conversation";
@@ -17,6 +17,7 @@ import { SetupScreen } from "./SetupScreen";
 
 export function PanelWindow() {
   const [view, setView] = useState<"loading" | "setup" | "home" | "settings" | "error">("loading");
+  const [providerId, setProviderId] = useState("openai");
   const [hasKey, setHasKey] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [chat, setChat] = useState<Conversation | null>(null);
@@ -29,12 +30,20 @@ export function PanelWindow() {
     }
     window.addEventListener("keydown", onKey);
     let active = true;
-    Promise.all([appStatus(), providerStatus(), settingsGet()])
-      .then(([app, provider, settings]) => {
+    settingsGet()
+      .then((settings) =>
+        Promise.all([appStatus(), providerStatus(settings.activeProvider)]).then(([app, provider]) => ({
+          settings,
+          app,
+          provider,
+        })),
+      )
+      .then(({ settings, app, provider }) => {
         if (!active) {
           return;
         }
         applyAppearance(settings.appearance);
+        setProviderId(settings.activeProvider);
         setHasKey(provider.hasKey);
         setHint(provider.hint);
         setView(app.setupComplete && provider.model ? "home" : "setup");
@@ -78,7 +87,12 @@ export function PanelWindow() {
         <p className="px-4 py-4 text-sm text-neutral-500">PAA is still starting.</p>
       )}
       {view === "setup" && (
-        <SetupScreen hasKey={hasKey} hint={hint} onFinished={() => setView("home")} />
+        <SetupScreen
+          providerId={providerId}
+          hasKey={hasKey}
+          hint={hint}
+          onFinished={() => setView("home")}
+        />
       )}
       {view === "settings" && (
         <SettingsScreen
@@ -189,7 +203,9 @@ function ConversationList({ onOpen }: { onOpen: (conversation: Conversation) => 
                 >
                   <span className="block truncate text-sm">{item.title}</span>
                   {item.model && (
-                    <span className="block truncate text-xs text-neutral-500">{item.model}</span>
+                    <span className="block truncate text-xs text-neutral-500">
+                      {providerLabel(item.providerId)} · {item.model}
+                    </span>
                   )}
                 </button>
                 <button type="button" className={button.danger} onClick={() => void remove(item.id)}>

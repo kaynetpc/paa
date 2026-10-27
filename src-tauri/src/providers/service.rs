@@ -1,13 +1,13 @@
 use serde::Serialize;
 use zeroize::Zeroizing;
 
+use crate::catalog;
 use crate::db::{Database, SettingsPatch};
 use crate::error::AppError;
-use crate::keystore::{OPENAI_ACCOUNT, SecretStore};
+use crate::keystore::SecretStore;
 
 use super::AiProvider;
 
-const PROVIDER_ID: &str = "openai";
 const KEY_MIN: usize = 20;
 const KEY_MAX: usize = 512;
 
@@ -36,7 +36,7 @@ pub fn save_key(
     require_adapter(provider_id, provider)?;
     let key = Zeroizing::new(normalize_key(key)?);
     provider.test_key(&key)?;
-    secrets.set(OPENAI_ACCOUNT, &key)?;
+    secrets.set(&catalog::account(provider_id), &key)?;
     db.save_provider_hint(provider_id, &hint(&key))?;
     mark_setup(db, true)?;
     status(db, secrets, provider_id)
@@ -49,8 +49,10 @@ pub fn test_stored_key(
     provider_id: &str,
 ) -> Result<(), AppError> {
     require_adapter(provider_id, provider)?;
-    let Some(key) = secrets.get(OPENAI_ACCOUNT)? else {
-        crate::security::record("openai credential is missing from the credential store");
+    let Some(key) = secrets.get(&catalog::account(provider_id))? else {
+        crate::security::record(&format!(
+            "{provider_id} credential is missing from the credential store"
+        ));
         return Err(AppError::InvalidConfig);
     };
     provider.test_key(&key)?;
@@ -63,8 +65,10 @@ pub fn list_models(
     provider_id: &str,
 ) -> Result<Vec<ModelInfo>, AppError> {
     require_adapter(provider_id, provider)?;
-    let Some(key) = secrets.get(OPENAI_ACCOUNT)? else {
-        crate::security::record("openai credential is missing from the credential store");
+    let Some(key) = secrets.get(&catalog::account(provider_id))? else {
+        crate::security::record(&format!(
+            "{provider_id} credential is missing from the credential store"
+        ));
         return Err(AppError::InvalidConfig);
     };
     provider.list_models(&key)
@@ -81,7 +85,15 @@ pub fn set_model(
     if model.is_empty() || model.chars().count() > 128 || model.chars().any(char::is_control) {
         return Err(AppError::InvalidConfig);
     }
+    if secrets.get(&catalog::account(provider_id))?.is_none() {
+        return Err(AppError::InvalidConfig);
+    }
     db.set_provider_model(provider_id, model)?;
+    db.update_settings(&SettingsPatch {
+        active_provider: Some(provider_id.to_string()),
+        setup_complete: Some(true),
+        ..SettingsPatch::default()
+    })?;
     status(db, secrets, provider_id)
 }
 
@@ -91,9 +103,11 @@ pub fn remove_key(
     provider_id: &str,
 ) -> Result<ProviderStatus, AppError> {
     require_provider(provider_id)?;
-    secrets.delete(OPENAI_ACCOUNT)?;
+    secrets.delete(&catalog::account(provider_id))?;
     db.clear_provider_hint(provider_id)?;
-    mark_setup(db, false)?;
+    if db.settings()?.active_provider == provider_id {
+        mark_setup(db, false)?;
+    }
     status(db, secrets, provider_id)
 }
 
@@ -112,7 +126,7 @@ fn status(
     provider_id: &str,
 ) -> Result<ProviderStatus, AppError> {
     let row = db.get_provider(provider_id)?;
-    let has_key = secrets.get(OPENAI_ACCOUNT)?.is_some();
+    let has_key = secrets.get(&catalog::account(provider_id))?.is_some();
     Ok(ProviderStatus {
         provider_id: provider_id.to_string(),
         has_key,
@@ -132,7 +146,7 @@ fn mark_setup(db: &Database, complete: bool) -> Result<(), AppError> {
 }
 
 fn require_provider(provider_id: &str) -> Result<(), AppError> {
-    if provider_id == PROVIDER_ID {
+    if catalog::find(provider_id).is_some() {
         Ok(())
     } else {
         Err(AppError::InvalidConfig)
@@ -183,12 +197,13 @@ mod tests {
     const OTHER: &str = "sk-test-fixture-key-other-key";
 
     struct FakeProvider {
+        id: &'static str,
         accept: Mutex<String>,
     }
 
     impl AiProvider for FakeProvider {
         fn id(&self) -> &'static str {
-            "openai"
+            self.id
         }
 
         fn test_key(&self, key: &str) -> Result<(), AppError> {
@@ -223,13 +238,14 @@ mod tests {
         let temp = TempDb::open();
         let secrets = MemoryStore::default();
         let provider = FakeProvider {
+            id: "openai",
             accept: Mutex::new(FIXTURE.to_string()),
         };
         let error = save_key(temp.db(), &secrets, &provider, "openai", OTHER).unwrap_err();
         assert_eq!(error, AppError::InvalidKey);
         assert!(
             secrets
-                .get(crate::keystore::OPENAI_ACCOUNT)
+                .get(&crate::catalog::account("openai"))
                 .unwrap()
                 .is_none()
         );
@@ -243,6 +259,7 @@ mod tests {
         let temp = TempDb::open();
         let secrets = MemoryStore::default();
         let provider = FakeProvider {
+            id: "openai",
             accept: Mutex::new(FIXTURE.to_string()),
         };
         let saved = save_key(temp.db(), &secrets, &provider, "openai", FIXTURE).unwrap();
@@ -253,7 +270,7 @@ mod tests {
         assert!(temp.db().settings().unwrap().setup_complete);
         assert_eq!(
             secrets
-                .get(crate::keystore::OPENAI_ACCOUNT)
+                .get(&crate::catalog::account("openai"))
                 .unwrap()
                 .unwrap()
                 .as_str(),
@@ -268,6 +285,7 @@ mod tests {
         let selected = set_model(temp.db(), &secrets, "openai", "gpt-4o-mini").unwrap();
         assert_eq!(selected.model.as_deref(), Some("gpt-4o-mini"));
         let created = temp.db().create_conversation(Some("Hello")).unwrap();
+        assert_eq!(created.provider_id, "openai");
         assert_eq!(created.model, "gpt-4o-mini");
 
         let cleared = remove_key(temp.db(), &secrets, "openai").unwrap();
@@ -275,7 +293,7 @@ mod tests {
         assert_eq!(cleared.hint, None);
         assert!(
             secrets
-                .get(crate::keystore::OPENAI_ACCOUNT)
+                .get(&crate::catalog::account("openai"))
                 .unwrap()
                 .is_none()
         );
@@ -289,6 +307,7 @@ mod tests {
         let temp = TempDb::open();
         let secrets = MemoryStore::default();
         let provider = FakeProvider {
+            id: "openai",
             accept: Mutex::new(FIXTURE.to_string()),
         };
         assert_eq!(
@@ -300,6 +319,56 @@ mod tests {
             AppError::InvalidConfig
         );
         assert_eq!(hint(FIXTURE), "9f3a");
+    }
+
+    #[test]
+    fn each_provider_keeps_its_own_key() {
+        let temp = TempDb::open();
+        let secrets = MemoryStore::default();
+        let openai = FakeProvider {
+            id: "openai",
+            accept: Mutex::new(FIXTURE.to_string()),
+        };
+        let openrouter = FakeProvider {
+            id: "openrouter",
+            accept: Mutex::new(OTHER.to_string()),
+        };
+        save_key(temp.db(), &secrets, &openai, "openai", FIXTURE).unwrap();
+        save_key(temp.db(), &secrets, &openrouter, "openrouter", OTHER).unwrap();
+        assert_eq!(
+            secrets
+                .get(&crate::catalog::account("openai"))
+                .unwrap()
+                .unwrap()
+                .as_str(),
+            FIXTURE
+        );
+        assert_eq!(
+            secrets
+                .get(&crate::catalog::account("openrouter"))
+                .unwrap()
+                .unwrap()
+                .as_str(),
+            OTHER
+        );
+        assert_file_omits_key(&temp, FIXTURE);
+        assert_file_omits_key(&temp, OTHER);
+
+        let selected = set_model(temp.db(), &secrets, "openrouter", "openai/gpt-4o").unwrap();
+        assert_eq!(selected.model.as_deref(), Some("openai/gpt-4o"));
+        let created = temp.db().create_conversation(None).unwrap();
+        assert_eq!(created.provider_id, "openrouter");
+        assert_eq!(created.model, "openai/gpt-4o");
+
+        let cleared = remove_key(temp.db(), &secrets, "openrouter").unwrap();
+        assert!(!cleared.has_key);
+        assert!(
+            secrets
+                .get(&crate::catalog::account("openai"))
+                .unwrap()
+                .is_some()
+        );
+        assert!(!temp.db().settings().unwrap().setup_complete);
     }
 
     fn assert_file_omits_key(temp: &TempDb, key: &str) {

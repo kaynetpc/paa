@@ -298,6 +298,7 @@ mod tests {
         let conversation = temp
             .db()
             .insert_conversation(
+                "openai",
                 Some("Chat"),
                 "gpt-4o-mini",
                 "2026-01-01T00:00:00.000Z",

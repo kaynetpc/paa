@@ -10,7 +10,6 @@ use crate::error::AppError;
 use crate::security;
 
 pub const SERVICE: &str = "paa";
-pub const OPENAI_ACCOUNT: &str = "provider:openai";
 
 pub trait SecretStore: Send + Sync {
     fn set(&self, account: &str, secret: &str) -> Result<(), AppError>;

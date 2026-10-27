@@ -1,3 +1,8 @@
+export type ProviderChoice = {
+  id: string;
+  name: string;
+};
+
 export type ProviderStatus = {
   providerId: string;
   hasKey: boolean;

@@ -8,43 +8,76 @@ use crate::error::AppError;
 
 use super::{AiProvider, CancelToken, ChatRequest, ChatTurn, ModelInfo, StreamSink, Usage};
 
-const OPENAI_BASE: &str = "https://api.openai.com";
+const OPENAI_ROOT: &str = "https://api.openai.com/v1";
+const OPENROUTER_ROOT: &str = "https://openrouter.ai/api/v1";
+const GROQ_ROOT: &str = "https://api.groq.com/openai/v1";
 
 pub struct OpenAiProvider {
-    base: String,
+    id: &'static str,
+    root: String,
     agent: ureq::Agent,
+    headers: &'static [(&'static str, &'static str)],
 }
 
 impl OpenAiProvider {
     pub fn new() -> Self {
-        Self::build(OPENAI_BASE, Duration::from_secs(20))
+        Self::named("openai", OPENAI_ROOT, &[], Duration::from_secs(20))
     }
 
-    fn build(base: &str, timeout: Duration) -> Self {
+    pub fn openrouter() -> Self {
+        Self::named(
+            "openrouter",
+            OPENROUTER_ROOT,
+            &[("X-Title", "PAA")],
+            Duration::from_secs(20),
+        )
+    }
+
+    pub fn groq() -> Self {
+        Self::named("groq", GROQ_ROOT, &[], Duration::from_secs(20))
+    }
+
+    fn named(
+        id: &'static str,
+        root: &str,
+        headers: &'static [(&'static str, &'static str)],
+        timeout: Duration,
+    ) -> Self {
         let agent = ureq::AgentBuilder::new().timeout(timeout).build();
         Self {
-            base: base.trim_end_matches('/').to_string(),
+            id,
+            root: root.trim_end_matches('/').to_string(),
             agent,
+            headers,
         }
     }
 
     #[cfg(test)]
     pub(crate) fn with_base(base: &str) -> Self {
         assert!(
-            base.starts_with("http://127.0.0.1:") || base.starts_with(OPENAI_BASE),
+            base.starts_with("http://127.0.0.1:") || base.starts_with("https://api.openai.com"),
             "refusing a non-local provider host"
         );
-        Self::build(base, Duration::from_secs(5))
+        let root = format!("{}/v1", base.trim_end_matches('/'));
+        Self::named("openai", &root, &[], Duration::from_secs(5))
+    }
+
+    fn models_url(&self) -> String {
+        format!("{}/models", self.root)
+    }
+
+    fn authorize(&self, request: ureq::Request, authorization: &str) -> ureq::Request {
+        let mut request = request.set("Authorization", authorization);
+        for (name, value) in self.headers {
+            request = request.set(name, value);
+        }
+        request
     }
 
     fn get_models(&self, key: &str) -> Result<u16, AppError> {
         let mut authorization = format!("Bearer {key}");
-        let url = format!("{}/v1/models", self.base);
-        let result = self
-            .agent
-            .get(&url)
-            .set("Authorization", &authorization)
-            .call();
+        let url = self.models_url();
+        let result = self.authorize(self.agent.get(&url), &authorization).call();
         authorization.zeroize();
         match result {
             Ok(response) => {
@@ -53,7 +86,7 @@ impl OpenAiProvider {
                     .into_string()
                     .map_err(|_| AppError::ProviderUnavailable)?;
                 if (200..300).contains(&status) {
-                    parse_models(&body)?;
+                    parse_models(self.id, &body)?;
                 }
                 Ok(status)
             }
@@ -68,7 +101,7 @@ impl OpenAiProvider {
 
 impl AiProvider for OpenAiProvider {
     fn id(&self) -> &'static str {
-        "openai"
+        self.id
     }
 
     fn test_key(&self, key: &str) -> Result<(), AppError> {
@@ -76,29 +109,25 @@ impl AiProvider for OpenAiProvider {
         if (200..300).contains(&status) {
             Ok(())
         } else {
-            Err(map_status(status))
+            Err(map_status(self.id, status))
         }
     }
 
     fn list_models(&self, key: &str) -> Result<Vec<ModelInfo>, AppError> {
         let mut authorization = format!("Bearer {key}");
-        let url = format!("{}/v1/models", self.base);
-        let result = self
-            .agent
-            .get(&url)
-            .set("Authorization", &authorization)
-            .call();
+        let url = self.models_url();
+        let result = self.authorize(self.agent.get(&url), &authorization).call();
         authorization.zeroize();
         match result {
             Ok(response) => {
                 let body = response
                     .into_string()
                     .map_err(|_| AppError::ProviderUnavailable)?;
-                parse_models(&body)
+                parse_models(self.id, &body)
             }
             Err(ureq::Error::Status(status, response)) => {
                 let _body = response.into_string();
-                Err(map_status(status))
+                Err(map_status(self.id, status))
             }
             Err(ureq::Error::Transport(_)) => Err(AppError::Network),
         }
@@ -119,12 +148,22 @@ impl AiProvider for OpenAiProvider {
             .enable_time()
             .build()
             .map_err(|_| AppError::Unexpected)?;
-        runtime.block_on(read_stream(&self.base, key, request, sink, cancel))
+        runtime.block_on(read_stream(
+            self.id,
+            &self.root,
+            self.headers,
+            key,
+            request,
+            sink,
+            cancel,
+        ))
     }
 }
 
 async fn read_stream(
-    base: &str,
+    provider: &str,
+    root: &str,
+    headers: &[(&str, &str)],
     key: &str,
     request: &ChatRequest,
     sink: &mut dyn StreamSink,
@@ -135,24 +174,26 @@ async fn read_stream(
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| AppError::Unexpected)?;
-    let url = format!("{base}/v1/chat/completions");
+    let url = format!("{root}/chat/completions");
     let body = outbound_body(request)?;
     let mut authorization = format!("Bearer {key}");
-    let pending = client
+    let mut pending = client
         .post(&url)
         .header("Authorization", authorization.as_str())
-        .header("Content-Type", "application/json")
-        .body(body)
-        .send();
+        .header("Content-Type", "application/json");
+    for (name, value) in headers {
+        pending = pending.header(*name, *value);
+    }
+    let pending = pending.body(body).send();
     authorization.zeroize();
     let response = pending.await.map_err(|_| {
-        crate::security::record("openai stream failed");
+        crate::security::record(&format!("{provider} stream failed"));
         AppError::Network
     })?;
     let status = response.status();
     if !status.is_success() {
         let _body = response.bytes().await;
-        return Err(map_status(status.as_u16()));
+        return Err(map_status(provider, status.as_u16()));
     }
 
     let mut stream = response.bytes_stream();
@@ -166,12 +207,12 @@ async fn read_stream(
                 match next {
                     None => break,
                     Some(Err(_)) => {
-                        crate::security::record("openai stream failed");
+                        crate::security::record(&format!("{provider} stream failed"));
                         return Err(AppError::Network);
                     }
                     Some(Ok(chunk)) => {
                         buffer.extend_from_slice(&chunk);
-                        if consume_lines(&mut buffer, sink, cancel, &mut usage)? {
+                        if consume_lines(provider, &mut buffer, sink, cancel, &mut usage)? {
                             return Ok(usage);
                         }
                     }
@@ -219,6 +260,7 @@ async fn cancel_signal(cancel: &CancelToken) {
 }
 
 fn consume_lines(
+    provider: &str,
     buffer: &mut Vec<u8>,
     sink: &mut dyn StreamSink,
     cancel: &CancelToken,
@@ -230,7 +272,7 @@ fn consume_lines(
         }
         let line: Vec<u8> = buffer.drain(..=index).collect();
         let line = String::from_utf8(line).map_err(|_| AppError::ProviderUnavailable)?;
-        if apply_sse_line(&line, sink, usage)? {
+        if apply_sse_line(provider, &line, sink, usage)? {
             return Ok(true);
         }
         if cancel.is_cancelled() {
@@ -241,6 +283,7 @@ fn consume_lines(
 }
 
 fn apply_sse_line(
+    provider: &str,
     line: &str,
     sink: &mut dyn StreamSink,
     usage: &mut Usage,
@@ -257,7 +300,7 @@ fn apply_sse_line(
         return Ok(true);
     }
     let chunk: StreamChunk = serde_json::from_str(data).map_err(|_| {
-        crate::security::record("openai stream chunk could not be read");
+        crate::security::record(&format!("{provider} stream chunk could not be read"));
         AppError::ProviderUnavailable
     })?;
     if let Some(body) = chunk.usage {
@@ -276,8 +319,8 @@ fn apply_sse_line(
     Ok(false)
 }
 
-fn map_status(status: u16) -> AppError {
-    crate::security::record(&format!("openai responded with HTTP {status}"));
+fn map_status(provider: &str, status: u16) -> AppError {
+    crate::security::record(&format!("{provider} responded with HTTP {status}"));
     match status {
         401 | 403 => AppError::InvalidKey,
         429 => AppError::RateLimit,
@@ -286,9 +329,9 @@ fn map_status(status: u16) -> AppError {
     }
 }
 
-fn parse_models(body: &str) -> Result<Vec<ModelInfo>, AppError> {
+fn parse_models(provider: &str, body: &str) -> Result<Vec<ModelInfo>, AppError> {
     let parsed: ModelsBody = serde_json::from_str(body).map_err(|_| {
-        crate::security::record("openai model list could not be read");
+        crate::security::record(&format!("{provider} model list could not be read"));
         AppError::ProviderUnavailable
     })?;
     let mut models: Vec<ModelInfo> = parsed

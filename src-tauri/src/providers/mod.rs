@@ -1,3 +1,4 @@
+mod gemini;
 mod openai;
 mod service;
 
@@ -8,6 +9,7 @@ use serde::Serialize;
 
 use crate::error::AppError;
 
+pub use gemini::GeminiProvider;
 pub use openai::OpenAiProvider;
 pub use service::{
     ModelInfo, ProviderStatus, list_models, provider_status, remove_key, save_key, set_model,
@@ -74,27 +76,34 @@ pub trait AiProvider: Send + Sync {
 }
 
 pub struct ProviderRegistry {
-    openai: Arc<OpenAiProvider>,
+    adapters: Vec<Arc<dyn AiProvider>>,
 }
 
 impl ProviderRegistry {
     pub fn new() -> Self {
         Self {
-            openai: Arc::new(OpenAiProvider::new()),
+            adapters: vec![
+                Arc::new(OpenAiProvider::new()),
+                Arc::new(OpenAiProvider::openrouter()),
+                Arc::new(OpenAiProvider::groq()),
+                Arc::new(GeminiProvider::new()),
+            ],
         }
     }
 
     pub fn get(&self, id: &str) -> Result<&dyn AiProvider, AppError> {
-        match id {
-            "openai" => Ok(self.openai.as_ref()),
-            _ => Err(AppError::InvalidConfig),
-        }
+        self.adapters
+            .iter()
+            .find(|provider| provider.id() == id)
+            .map(|provider| provider.as_ref())
+            .ok_or(AppError::InvalidConfig)
     }
 
     pub fn shared(&self, id: &str) -> Result<Arc<dyn AiProvider>, AppError> {
-        match id {
-            "openai" => Ok(Arc::clone(&self.openai) as Arc<dyn AiProvider>),
-            _ => Err(AppError::InvalidConfig),
-        }
+        self.adapters
+            .iter()
+            .find(|provider| provider.id() == id)
+            .cloned()
+            .ok_or(AppError::InvalidConfig)
     }
 }

@@ -85,7 +85,13 @@ fn secret_span(text: &str) -> Option<usize> {
     if let Some(length) = prefixed_token(text, "bearer ") {
         return Some(length);
     }
-    prefixed_token(text, "sk-")
+    if let Some(length) = prefixed_token(text, "sk-") {
+        return Some(length);
+    }
+    if let Some(length) = prefixed_token(text, "gsk_") {
+        return Some(length);
+    }
+    prefixed_token(text, "AIza")
 }
 
 fn authorization_span(text: &str) -> Option<usize> {
@@ -112,6 +118,12 @@ fn prefixed_token(text: &str, prefix: &str) -> Option<usize> {
     }
     let token = token_len(text.get(prefix.len()..)?)?;
     if prefix.eq_ignore_ascii_case("sk-") && token < 8 {
+        return None;
+    }
+    if prefix.eq_ignore_ascii_case("gsk_") && token < 8 {
+        return None;
+    }
+    if prefix.eq_ignore_ascii_case("AIza") && token < 8 {
         return None;
     }
     Some(prefix.len() + token)
@@ -145,11 +157,15 @@ mod tests {
 
     #[test]
     fn redaction_strips_keys_and_authorization_headers() {
-        let line = format!("failed for {FIXTURE} and Authorization: Bearer {FIXTURE}");
+        let line = format!(
+            "failed for {FIXTURE} and Authorization: Bearer {FIXTURE} gsk_testfixturekey1234 AIzaTestFixtureKey123456"
+        );
         let clean = redact(&line);
         assert!(!clean.contains(FIXTURE));
         assert!(!clean.to_ascii_lowercase().contains("bearer sk-"));
         assert!(clean.contains("[redacted]"));
+        assert!(!clean.contains("gsk_testfixturekey1234"));
+        assert!(!clean.contains("AIzaTestFixtureKey123456"));
     }
 
     #[test]

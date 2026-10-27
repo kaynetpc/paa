@@ -41,11 +41,12 @@ impl Database {
         let conn = self.lock()?;
         conn.execute(
             "INSERT INTO providers (id, display_name, default_model, key_hint, created_at, updated_at)
-             VALUES (?1, 'OpenAI', NULL, ?2, ?3, ?3)
+             VALUES (?1, ?2, NULL, ?3, ?4, ?4)
              ON CONFLICT(id) DO UPDATE SET
                key_hint = excluded.key_hint,
+               display_name = excluded.display_name,
                updated_at = excluded.updated_at",
-            rusqlite::params![id, hint, stamp],
+            rusqlite::params![id, display_name(id)?, hint, stamp],
         )
         .map_err(db_err)?;
         Ok(())
@@ -75,4 +76,10 @@ impl Database {
             Ok(())
         }
     }
+}
+
+fn display_name(id: &str) -> Result<&'static str, AppError> {
+    crate::catalog::find(id)
+        .map(|provider| provider.name)
+        .ok_or(AppError::InvalidConfig)
 }

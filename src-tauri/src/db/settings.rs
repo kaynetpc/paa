@@ -21,6 +21,7 @@ pub struct Settings {
     pub setup_complete: bool,
     pub appearance: Appearance,
     pub shortcut: String,
+    pub active_provider: String,
     pub bubble_x: Option<f64>,
     pub bubble_y: Option<f64>,
     pub panel_width: Option<f64>,
@@ -33,6 +34,7 @@ impl Default for Settings {
             setup_complete: false,
             appearance: Appearance::System,
             shortcut: SHORTCUT_DEFAULT.to_string(),
+            active_provider: "openai".to_string(),
             bubble_x: None,
             bubble_y: None,
             panel_width: None,
@@ -47,6 +49,7 @@ pub struct SettingsPatch {
     pub setup_complete: Option<bool>,
     pub appearance: Option<Appearance>,
     pub shortcut: Option<String>,
+    pub active_provider: Option<String>,
     pub bubble_x: Option<f64>,
     pub bubble_y: Option<f64>,
     pub panel_width: Option<f64>,
@@ -76,6 +79,9 @@ impl Database {
         if let Some(shortcut) = &patch.shortcut {
             validate_shortcut(shortcut)?;
         }
+        if let Some(provider) = &patch.active_provider {
+            validate_provider(provider)?;
+        }
         if let Some(value) = patch.bubble_x {
             validate_coord(value)?;
         }
@@ -99,6 +105,9 @@ impl Database {
             }
             if let Some(value) = &patch.shortcut {
                 set_key(&tx, "shortcut", value.trim())?;
+            }
+            if let Some(value) = &patch.active_provider {
+                set_key(&tx, "active_provider", value)?;
             }
             if let Some(value) = patch.bubble_x {
                 set_key(&tx, "bubble_x", &value.to_string())?;
@@ -161,6 +170,11 @@ fn apply_known(settings: &mut Settings, key: &str, value: &str) {
         "shortcut" => {
             if !value.trim().is_empty() {
                 settings.shortcut = value.to_string();
+            }
+        }
+        "active_provider" => {
+            if crate::catalog::find(value).is_some() {
+                settings.active_provider = value.to_string();
             }
         }
         "bubble_x" => settings.bubble_x = parse_coord(value),
@@ -232,6 +246,14 @@ fn validate_panel(value: f64) -> Result<(), AppError> {
     }
 }
 
+fn validate_provider(value: &str) -> Result<(), AppError> {
+    if crate::catalog::find(value).is_some() {
+        Ok(())
+    } else {
+        Err(AppError::InvalidConfig)
+    }
+}
+
 fn validate_shortcut(value: &str) -> Result<(), AppError> {
     let value = value.trim();
     if value.is_empty() || value.chars().count() > 64 {
@@ -265,6 +287,7 @@ mod tests {
                 bubble_y: Some(40.0),
                 panel_width: Some(400.0),
                 panel_height: Some(600.0),
+                ..SettingsPatch::default()
             })
             .unwrap();
         assert!(updated.setup_complete);

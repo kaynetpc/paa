@@ -1,24 +1,37 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { ModelInfo, ProviderStatus } from "../../types/provider";
+import type { ModelInfo, ProviderChoice, ProviderStatus } from "../../types/provider";
 
-const OPENAI = "openai";
+const NAMES: Record<string, string> = {
+  openai: "OpenAI",
+  openrouter: "OpenRouter",
+  groq: "Groq",
+  gemini: "Gemini",
+};
 
-export function providerStatus(): Promise<ProviderStatus> {
-  return invoke<ProviderStatus>("provider_status", { providerId: OPENAI });
+export function providerLabel(id: string): string {
+  return NAMES[id] ?? id;
 }
 
-export function saveProviderKey(key: string): Promise<ProviderStatus> {
-  return invoke<ProviderStatus>("provider_save_key", { providerId: OPENAI, key });
+export function providerCatalog(): Promise<ProviderChoice[]> {
+  return invoke<ProviderChoice[]>("provider_catalog");
 }
 
-export function removeProviderKey(): Promise<ProviderStatus> {
-  return invoke<ProviderStatus>("provider_remove_key", { providerId: OPENAI });
+export function providerStatus(providerId: string): Promise<ProviderStatus> {
+  return invoke<ProviderStatus>("provider_status", { providerId });
 }
 
-export function setProviderModel(modelId: string): Promise<ProviderStatus> {
-  return invoke<ProviderStatus>("provider_set_model", { providerId: OPENAI, modelId });
+export function saveProviderKey(providerId: string, key: string): Promise<ProviderStatus> {
+  return invoke<ProviderStatus>("provider_save_key", { providerId, key });
 }
 
-export function listProviderModels(): Promise<ModelInfo[]> {
-  return invoke<ModelInfo[]>("provider_list_models", { providerId: OPENAI });
+export function removeProviderKey(providerId: string): Promise<ProviderStatus> {
+  return invoke<ProviderStatus>("provider_remove_key", { providerId });
+}
+
+export function setProviderModel(providerId: string, modelId: string): Promise<ProviderStatus> {
+  return invoke<ProviderStatus>("provider_set_model", { providerId, modelId });
+}
+
+export function listProviderModels(providerId: string): Promise<ModelInfo[]> {
+  return invoke<ModelInfo[]>("provider_list_models", { providerId });
 }

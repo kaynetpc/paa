@@ -15,6 +15,7 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         app::app_status,
         settings::settings_get,
         settings::settings_update,
+        providers::provider_catalog,
         providers::provider_status,
         providers::provider_save_key,
         providers::provider_test,

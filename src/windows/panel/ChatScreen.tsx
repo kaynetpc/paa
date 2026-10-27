@@ -8,6 +8,7 @@ import {
   type ChatDelta,
 } from "../../lib/tauri/chat";
 import { getConversation } from "../../lib/tauri/conversations";
+import { providerLabel } from "../../lib/tauri/providers";
 import type { Conversation } from "../../types/conversation";
 import type { ChatMessage } from "../../types/message";
 import { button, field } from "./controls";
@@ -159,7 +160,9 @@ export function ChatScreen({ conversation, onBack, onTitle }: ChatScreenProps) {
         <div className="min-w-0">
           <h2 className="truncate text-sm font-medium">{conversation.title}</h2>
           {conversation.model && (
-            <p className="truncate text-xs text-neutral-500">{conversation.model}</p>
+            <p className="truncate text-xs text-neutral-500">
+              {providerLabel(conversation.providerId)} · {conversation.model}
+            </p>
           )}
         </div>
       </div>

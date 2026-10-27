@@ -7,9 +7,10 @@ use std::time::Instant;
 
 use serde::Serialize;
 
+use crate::catalog;
 use crate::db::{DEFAULT_TITLE, Database};
 use crate::error::AppError;
-use crate::keystore::{OPENAI_ACCOUNT, SecretStore};
+use crate::keystore::SecretStore;
 use crate::providers::{AiProvider, CancelToken, ChatRequest, ChatTurn, StreamSink, Usage};
 
 use batch::DeltaBatch;
@@ -81,8 +82,15 @@ pub fn send(ctx: ChatContext, conversation_id: &str, text: &str) -> Result<ChatA
     if conversation.provider_id != ctx.provider.id() || conversation.model.trim().is_empty() {
         return Err(AppError::InvalidConfig);
     }
-    if ctx.secrets.get(OPENAI_ACCOUNT)?.is_none() {
-        crate::security::record("openai credential is missing from the credential store");
+    if ctx
+        .secrets
+        .get(&catalog::account(ctx.provider.id()))?
+        .is_none()
+    {
+        crate::security::record(&format!(
+            "{} credential is missing from the credential store",
+            ctx.provider.id()
+        ));
         return Err(AppError::InvalidConfig);
     }
 
@@ -200,8 +208,11 @@ fn generate(job: Job) {
 }
 
 fn stream_turn(job: &Job, sink: &mut EmittingSink) -> Result<Usage, AppError> {
-    let Some(key) = job.secrets.get(OPENAI_ACCOUNT)? else {
-        crate::security::record("openai credential is missing from the credential store");
+    let Some(key) = job.secrets.get(&catalog::account(job.provider.id()))? else {
+        crate::security::record(&format!(
+            "{} credential is missing from the credential store",
+            job.provider.id()
+        ));
         return Err(AppError::InvalidConfig);
     };
     let history = job.db.complete_messages(&job.conversation_id)?;
@@ -304,9 +315,10 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::{ChatContext, ChatEvents, ChatRuns, send};
+    use crate::catalog;
     use crate::db::{Database, TempDb};
     use crate::error::AppError;
-    use crate::keystore::{MemoryStore, OPENAI_ACCOUNT, SecretStore};
+    use crate::keystore::{MemoryStore, SecretStore};
     use crate::providers::{
         AiProvider, CancelToken, ChatRequest, ChatTurn, ModelInfo, StreamSink, Usage,
     };
@@ -429,6 +441,7 @@ mod tests {
         let conversation = temp
             .db()
             .insert_conversation(
+                "openai",
                 None,
                 "gpt-4o-mini",
                 "2026-01-01T00:00:00.000Z",
@@ -659,6 +672,7 @@ mod tests {
         let blank_model = temp
             .db()
             .insert_conversation(
+                "openai",
                 Some("blank"),
                 "",
                 "2026-01-02T00:00:00.000Z",
@@ -722,6 +736,7 @@ mod tests {
     fn conversation(temp: &TempDb) -> crate::db::Conversation {
         temp.db()
             .insert_conversation(
+                "openai",
                 None,
                 "gpt-4o-mini",
                 "2026-01-01T00:00:00.000Z",
@@ -732,7 +747,7 @@ mod tests {
 
     fn secrets() -> std::sync::Arc<dyn SecretStore> {
         let secrets = MemoryStore::default();
-        secrets.set(OPENAI_ACCOUNT, FIXTURE).unwrap();
+        secrets.set(&catalog::account("openai"), FIXTURE).unwrap();
         std::sync::Arc::new(secrets)
     }
 
