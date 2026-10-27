@@ -11,7 +11,7 @@ import {
   saveProviderKey,
   setProviderModel,
 } from "../../lib/tauri/providers";
-import { settingsGet, settingsUpdate } from "../../lib/tauri/settings";
+import { settingsGet } from "../../lib/tauri/settings";
 import type { DiagnosticsInfo, StorageInfo } from "../../types/ops";
 import type { ModelInfo, ProviderChoice, ProviderStatus } from "../../types/provider";
 import type { Appearance, Settings } from "../../types/settings";
@@ -20,6 +20,8 @@ import { button, field, hint } from "./controls";
 import { ConfirmAction } from "./ConfirmAction";
 
 type SettingsScreenProps = {
+  appearance: Appearance;
+  onAppearance: (appearance: Appearance) => void;
   onBack: () => void;
   onKeyRemoved: () => void;
 };
@@ -37,7 +39,7 @@ const APPEARANCES: { id: Appearance; label: string }[] = [
   { id: "dark", label: "Dark" },
 ];
 
-export function SettingsScreen({ onBack, onKeyRemoved }: SettingsScreenProps) {
+export function SettingsScreen({ appearance, onAppearance, onBack, onKeyRemoved }: SettingsScreenProps) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
@@ -114,12 +116,7 @@ export function SettingsScreen({ onBack, onKeyRemoved }: SettingsScreenProps) {
               }
               onKeyRemoved={onKeyRemoved}
             />
-            <AppearanceSection
-              appearance={loaded.settings.appearance}
-              onAppearance={(appearance) =>
-                setLoaded({ ...loaded, settings: { ...loaded.settings, appearance } })
-              }
-            />
+            <AppearanceSection appearance={appearance} onAppearance={onAppearance} />
             <section className="flex flex-col gap-2">
               <h3 className="text-sm font-medium">Shortcut</h3>
               <p className="text-sm text-neutral-700">
@@ -415,37 +412,22 @@ function AppearanceSection({
   appearance: Appearance;
   onAppearance: (appearance: Appearance) => void;
 }) {
-  const [error, setError] = useState("");
-
-  async function choose(next: Appearance) {
-    setError("");
-    applyAppearance(next);
-    try {
-      const saved = await settingsUpdate({ appearance: next });
-      onAppearance(saved.appearance);
-    } catch (cause) {
-      applyAppearance(appearance);
-      setError(errorMessage(cause));
-    }
-  }
-
   return (
     <section className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">Theme</h3>
-      <p className={hint}>Light, dark, or match this computer.</p>
+      <p className={hint}>Light, dark, or match this computer. Change colors from the home page.</p>
       <div className="flex gap-2">
         {APPEARANCES.map((item) => (
           <button
             key={item.id}
             type="button"
             className={appearance === item.id ? button.primary : button.secondary}
-            onClick={() => void choose(item.id)}
+            onClick={() => onAppearance(item.id)}
           >
             {item.label}
           </button>
         ))}
       </div>
-      {error && <p className="text-sm text-red-700">{error}</p>}
     </section>
   );
 }

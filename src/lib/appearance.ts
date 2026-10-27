@@ -1,4 +1,4 @@
-import { paaTheme, type PaaPalette } from "../theme";
+import { defaultStoredTheme, resolvePalette, themeMode, type PaaPalette, type StoredTheme } from "../theme";
 import type { Appearance } from "../types/settings";
 
 const VARIABLES: Record<keyof PaaPalette, string> = {
@@ -18,13 +18,16 @@ const VARIABLES: Record<keyof PaaPalette, string> = {
   danger: "--paa-danger",
 };
 
-export function applyAppearance(appearance: Appearance) {
+let remembered: StoredTheme = defaultStoredTheme();
+
+export function applyAppearance(appearance: Appearance, colors?: StoredTheme) {
+  if (colors) {
+    remembered = colors;
+  }
   document.documentElement.dataset.appearance = appearance;
-  const dark =
-    appearance === "dark" ||
-    (appearance === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
-  document.documentElement.classList.toggle("dark", dark);
-  const palette = dark ? paaTheme.dark : paaTheme.light;
+  const mode = themeMode(appearance);
+  document.documentElement.classList.toggle("dark", mode === "dark");
+  const palette = resolvePalette(mode, remembered);
   const root = document.documentElement;
   (Object.keys(VARIABLES) as (keyof PaaPalette)[]).forEach((key) => {
     root.style.setProperty(VARIABLES[key], palette[key]);

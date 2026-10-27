@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { applyAppearance } from "../../lib/appearance";
 import {
   createConversation,
@@ -7,15 +7,18 @@ import {
 } from "../../lib/tauri/conversations";
 import { appStatus } from "../../lib/tauri/app";
 import { providerLabel, providerStatus } from "../../lib/tauri/providers";
-import { settingsGet } from "../../lib/tauri/settings";
-import { hidePanel } from "../../lib/tauri/shell";
+import { settingsGet, settingsUpdate } from "../../lib/tauri/settings";
+import { hidePanel, quitApp } from "../../lib/tauri/shell";
+import { defaultStoredTheme, parseStoredTheme, type StoredTheme } from "../../theme";
 import type { Conversation } from "../../types/conversation";
-import { IconHide, IconSettings, Mark } from "../icons";
+import type { Appearance } from "../../types/settings";
+import { IconSettings, Mark } from "../icons";
 import { ChatScreen } from "./ChatScreen";
 import { button } from "./controls";
 import { ConfirmAction } from "./ConfirmAction";
 import { SettingsScreen } from "./SettingsScreen";
 import { SetupScreen } from "./SetupScreen";
+import { ThemeBar } from "./ThemeBar";
 
 export function PanelWindow() {
   const [view, setView] = useState<"loading" | "setup" | "home" | "settings" | "error">("loading");
@@ -23,6 +26,9 @@ export function PanelWindow() {
   const [hasKey, setHasKey] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [chat, setChat] = useState<Conversation | null>(null);
+  const [appearance, setAppearance] = useState<Appearance>("system");
+  const [themeColors, setThemeColors] = useState<StoredTheme>(defaultStoredTheme);
+  const colorSave = useRef<number | null>(null);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -44,7 +50,10 @@ export function PanelWindow() {
         if (!active) {
           return;
         }
-        applyAppearance(settings.appearance);
+        const colors = parseStoredTheme(settings.themeColors);
+        applyAppearance(settings.appearance, colors);
+        setAppearance(settings.appearance);
+        setThemeColors(colors);
         setProviderId(settings.activeProvider);
         setHasKey(provider.hasKey);
         setHint(provider.hint);
@@ -69,6 +78,31 @@ export function PanelWindow() {
     };
   }, []);
 
+  function changeAppearance(next: Appearance) {
+    const previous = appearance;
+    setAppearance(next);
+    applyAppearance(next);
+    void settingsUpdate({ appearance: next }).catch(() => {
+      setAppearance(previous);
+      applyAppearance(previous);
+    });
+  }
+
+  function changeColors(next: StoredTheme) {
+    const previous = themeColors;
+    setThemeColors(next);
+    applyAppearance(appearance, next);
+    if (colorSave.current !== null) {
+      window.clearTimeout(colorSave.current);
+    }
+    colorSave.current = window.setTimeout(() => {
+      void settingsUpdate({ themeColors: JSON.stringify(next) }).catch(() => {
+        setThemeColors(previous);
+        applyAppearance(appearance, previous);
+      });
+    }, 200);
+  }
+
   return (
     <section className="paa-shell flex h-full flex-col text-neutral-900">
       <header className="flex items-center justify-between border-b border-neutral-200 px-4 py-3">
@@ -88,14 +122,11 @@ export function PanelWindow() {
               <IconSettings />
             </button>
           )}
-          <button
-            type="button"
-            className={button.quiet}
-            aria-label="Hide panel"
-            title="Hide"
-            onClick={() => void hidePanel()}
-          >
-            <IconHide />
+          <button type="button" className={button.quiet} onClick={() => void hidePanel()}>
+            Hide
+          </button>
+          <button type="button" className={button.quiet} onClick={() => void quitApp()}>
+            Quit
           </button>
         </div>
       </header>
@@ -113,6 +144,8 @@ export function PanelWindow() {
       )}
       {view === "settings" && (
         <SettingsScreen
+          appearance={appearance}
+          onAppearance={changeAppearance}
           onBack={() => setView("home")}
           onKeyRemoved={() => {
             setHasKey(false);
@@ -134,12 +167,32 @@ export function PanelWindow() {
           }
         />
       )}
-      {view === "home" && !chat && <ConversationList onOpen={setChat} />}
+      {view === "home" && !chat && (
+        <ConversationList
+          appearance={appearance}
+          colors={themeColors}
+          onAppearance={changeAppearance}
+          onColors={changeColors}
+          onOpen={setChat}
+        />
+      )}
     </section>
   );
 }
 
-function ConversationList({ onOpen }: { onOpen: (conversation: Conversation) => void }) {
+function ConversationList({
+  appearance,
+  colors,
+  onAppearance,
+  onColors,
+  onOpen,
+}: {
+  appearance: Appearance;
+  colors: StoredTheme;
+  onAppearance: (appearance: Appearance) => void;
+  onColors: (colors: StoredTheme) => void;
+  onOpen: (conversation: Conversation) => void;
+}) {
   const [items, setItems] = useState<Conversation[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -199,6 +252,12 @@ function ConversationList({ onOpen }: { onOpen: (conversation: Conversation) => 
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      <ThemeBar
+        appearance={appearance}
+        colors={colors}
+        onAppearance={onAppearance}
+        onColors={onColors}
+      />
       <div className="flex items-center justify-between px-4 py-3">
         <p className="text-sm text-neutral-500">Conversations</p>
         <button type="button" className={button.primary} onClick={() => void create()}>

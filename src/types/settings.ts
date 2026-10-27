@@ -9,8 +9,10 @@ export type Settings = {
   bubbleY: number | null;
   panelWidth: number | null;
   panelHeight: number | null;
+  themeColors: string;
 };
 
 export type SettingsPatch = {
   appearance?: Appearance;
+  themeColors?: string;
 };

@@ -26,6 +26,7 @@ pub struct Settings {
     pub bubble_y: Option<f64>,
     pub panel_width: Option<f64>,
     pub panel_height: Option<f64>,
+    pub theme_colors: String,
 }
 
 impl Default for Settings {
@@ -39,6 +40,7 @@ impl Default for Settings {
             bubble_y: None,
             panel_width: None,
             panel_height: None,
+            theme_colors: "{}".to_string(),
         }
     }
 }
@@ -54,6 +56,7 @@ pub struct SettingsPatch {
     pub bubble_y: Option<f64>,
     pub panel_width: Option<f64>,
     pub panel_height: Option<f64>,
+    pub theme_colors: Option<String>,
 }
 
 impl Database {
@@ -94,6 +97,9 @@ impl Database {
         if let Some(value) = patch.panel_height {
             validate_panel(value)?;
         }
+        if let Some(value) = &patch.theme_colors {
+            validate_theme_colors(value)?;
+        }
         {
             let conn = self.lock()?;
             let tx = conn.unchecked_transaction().map_err(db_err)?;
@@ -120,6 +126,10 @@ impl Database {
             }
             if let Some(value) = patch.panel_height {
                 set_key(&tx, "panel_height", &value.to_string())?;
+            }
+            if let Some(value) = &patch.theme_colors {
+                let stored = if value.trim().is_empty() { "{}" } else { value.trim() };
+                set_key(&tx, "theme_colors", stored)?;
             }
             tx.commit().map_err(db_err)?;
         }
@@ -181,6 +191,11 @@ fn apply_known(settings: &mut Settings, key: &str, value: &str) {
         "bubble_y" => settings.bubble_y = parse_coord(value),
         "panel_width" => settings.panel_width = parse_panel(value),
         "panel_height" => settings.panel_height = parse_panel(value),
+        "theme_colors" => {
+            if validate_theme_colors(value).is_ok() {
+                settings.theme_colors = value.to_string();
+            }
+        }
         _ => {}
     }
 }
@@ -254,6 +269,76 @@ fn validate_provider(value: &str) -> Result<(), AppError> {
     }
 }
 
+const THEME_COLOR_KEYS: &[&str] = &[
+    "background",
+    "surface",
+    "surfaceSecondary",
+    "text",
+    "textSecondary",
+    "border",
+    "primary",
+    "primaryHover",
+    "primaryPressed",
+    "primaryText",
+    "focusRing",
+    "success",
+    "warning",
+    "danger",
+];
+
+fn validate_theme_colors(value: &str) -> Result<(), AppError> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(());
+    }
+    if value.len() > 4096 {
+        return Err(AppError::InvalidConfig);
+    }
+    let parsed: serde_json::Value = serde_json::from_str(value).map_err(|_| AppError::InvalidConfig)?;
+    let Some(object) = parsed.as_object() else {
+        return Err(AppError::InvalidConfig);
+    };
+    for (key, entry) in object {
+        if key == "id" {
+            let Some(id) = entry.as_str() else {
+                return Err(AppError::InvalidConfig);
+            };
+            if id.is_empty()
+                || id.len() > 32
+                || !id.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
+            {
+                return Err(AppError::InvalidConfig);
+            }
+            continue;
+        }
+        if key != "light" && key != "dark" {
+            return Err(AppError::InvalidConfig);
+        }
+        let Some(colors) = entry.as_object() else {
+            return Err(AppError::InvalidConfig);
+        };
+        for (name, color) in colors {
+            if !THEME_COLOR_KEYS.contains(&name.as_str()) {
+                return Err(AppError::InvalidConfig);
+            }
+            let Some(hex) = color.as_str() else {
+                return Err(AppError::InvalidConfig);
+            };
+            if !is_hex_color(hex) {
+                return Err(AppError::InvalidConfig);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn is_hex_color(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 7
+        && bytes[0] == b'#'
+        && bytes[1..].iter().all(|byte| byte.is_ascii_hexdigit())
+}
+
 fn validate_shortcut(value: &str) -> Result<(), AppError> {
     let value = value.trim();
     if value.is_empty() || value.chars().count() > 64 {
@@ -312,6 +397,40 @@ mod tests {
             .unwrap_err();
         assert_eq!(error, crate::error::AppError::InvalidConfig);
         let error = temp.db().set_panel_size(10.0, 560.0).unwrap_err();
+        assert_eq!(error, crate::error::AppError::InvalidConfig);
+    }
+
+    #[test]
+    fn theme_colors_round_trip_and_reject_bad_values() {
+        let temp = TempDb::open();
+        let updated = temp
+            .db()
+            .update_settings(&SettingsPatch {
+                theme_colors: Some(r##"{"id":"paa","light":{"background":"#112233"}}"##.to_string()),
+                ..SettingsPatch::default()
+            })
+            .unwrap();
+        assert_eq!(
+            updated.theme_colors,
+            r##"{"id":"paa","light":{"background":"#112233"}}"##
+        );
+
+        let reset = temp
+            .db()
+            .update_settings(&SettingsPatch {
+                theme_colors: Some(String::new()),
+                ..SettingsPatch::default()
+            })
+            .unwrap();
+        assert_eq!(reset.theme_colors, "{}");
+
+        let error = temp
+            .db()
+            .update_settings(&SettingsPatch {
+                theme_colors: Some(r#"{"light":{"background":"red"}}"#.to_string()),
+                ..SettingsPatch::default()
+            })
+            .unwrap_err();
         assert_eq!(error, crate::error::AppError::InvalidConfig);
     }
 }
