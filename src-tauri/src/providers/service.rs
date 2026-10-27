@@ -42,6 +42,7 @@ pub fn save_key(
     status(db, secrets, provider_id)
 }
 
+#[cfg(test)]
 pub fn test_stored_key(
     db: &Database,
     secrets: &dyn SecretStore,

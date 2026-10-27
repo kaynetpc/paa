@@ -195,10 +195,8 @@ fn apply_known(settings: &mut Settings, key: &str, value: &str) {
         "bubble_y" => settings.bubble_y = parse_coord(value),
         "panel_width" => settings.panel_width = parse_panel(value),
         "panel_height" => settings.panel_height = parse_panel(value),
-        "theme_colors" => {
-            if validate_theme_colors(value).is_ok() {
-                settings.theme_colors = value.to_string();
-            }
+        "theme_colors" if validate_theme_colors(value).is_ok() => {
+            settings.theme_colors = value.to_string();
         }
         _ => {}
     }

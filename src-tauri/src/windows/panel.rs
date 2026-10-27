@@ -15,6 +15,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .resizable(true)
         .minimizable(true)
         .visible(false)
+        .devtools(cfg!(debug_assertions))
         .build()?;
 
     let tracked = window.clone();

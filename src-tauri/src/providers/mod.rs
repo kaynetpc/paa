@@ -13,7 +13,6 @@ pub use gemini::GeminiProvider;
 pub use openai::OpenAiProvider;
 pub use service::{
     ModelInfo, ProviderStatus, list_models, provider_status, remove_key, save_key, set_model,
-    test_stored_key,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

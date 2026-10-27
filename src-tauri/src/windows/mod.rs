@@ -16,7 +16,15 @@ const BUBBLE_LABEL: &str = "bubble";
 const PANEL_LABEL: &str = "panel";
 
 pub fn start(app: &AppHandle) -> tauri::Result<()> {
+    if let Ok(root) = app.path().data_dir() {
+        crate::security::set_log_file(root.join("PAA").join("logs").join("paa.log"));
+    }
+    let started = std::time::Instant::now();
     bubble::create(app)?;
+    crate::security::record(&format!(
+        "bubble visible in {}ms",
+        started.elapsed().as_millis()
+    ));
     tray::create(app)?;
     Ok(())
 }
@@ -46,7 +54,12 @@ pub fn focus_running(app: &AppHandle) {
 }
 
 pub fn open_panel(app: &AppHandle) {
+    let started = std::time::Instant::now();
     if show_panel(app) {
+        crate::security::record(&format!(
+            "panel shown in {}ms",
+            started.elapsed().as_millis()
+        ));
         return;
     }
     let app = app.clone();
@@ -54,10 +67,18 @@ pub fn open_panel(app: &AppHandle) {
         let memory = app.state::<ShellMemory>();
         let _gate = memory.lock_panel_creation();
         if show_panel(&app) {
+            crate::security::record(&format!(
+                "panel shown in {}ms",
+                started.elapsed().as_millis()
+            ));
             return;
         }
-        if let Err(error) = panel::create(&app) {
-            eprintln!("failed to open the panel: {error}");
+        match panel::create(&app) {
+            Ok(_) => crate::security::record(&format!(
+                "panel shown in {}ms",
+                started.elapsed().as_millis()
+            )),
+            Err(error) => eprintln!("failed to open the panel: {error}"),
         }
     });
 }

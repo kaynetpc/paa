@@ -3,5 +3,8 @@
   "identifier": "bubble",
   "description": "Frameless bubble. It can drag itself and ask the shell to open the panel.",
   "windows": ["bubble"],
-  "permissions": ["core:default", "core:window:allow-start-dragging"]
+  "permissions": [
+    "bubble-commands",
+    "core:window:allow-start-dragging"
+  ]
 }

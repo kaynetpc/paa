@@ -21,6 +21,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .skip_taskbar(true)
         .visible(false)
         .focused(false)
+        .devtools(cfg!(debug_assertions))
         .build()?;
 
     let origin = default_origin(&window);

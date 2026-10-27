@@ -1,7 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "panel",
-  "description": "Assistant panel. It can hide itself and quit.",
+  "description": "Assistant panel. It can call the chat commands and listen for stream events.",
   "windows": ["panel"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "panel-commands",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
 }

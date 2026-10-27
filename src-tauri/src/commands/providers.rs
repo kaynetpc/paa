@@ -37,18 +37,6 @@ pub fn provider_save_key(
 }
 
 #[tauri::command]
-pub fn provider_test(
-    gate: State<'_, DbGate>,
-    secrets: State<'_, Secrets>,
-    registry: State<'_, ProviderRegistry>,
-    provider_id: String,
-) -> Result<(), AppError> {
-    let db = gate.wait()?;
-    let provider = registry.get(&provider_id)?;
-    providers::test_stored_key(&db, secrets.store(), provider, &provider_id)
-}
-
-#[tauri::command]
 pub fn provider_remove_key(
     gate: State<'_, DbGate>,
     secrets: State<'_, Secrets>,

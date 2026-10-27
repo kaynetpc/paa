@@ -1,0 +1,33 @@
+[[set]]
+identifier = "bubble-commands"
+description = "Commands the bubble may call."
+permissions = ["allow-shell-open-panel"]
+
+[[set]]
+identifier = "panel-commands"
+description = "Commands the assistant panel may call."
+permissions = [
+  "allow-app-status",
+  "allow-settings-get",
+  "allow-settings-update",
+  "allow-provider-catalog",
+  "allow-provider-status",
+  "allow-provider-save-key",
+  "allow-provider-remove-key",
+  "allow-provider-set-model",
+  "allow-provider-list-models",
+  "allow-conversation-create",
+  "allow-conversation-list",
+  "allow-conversation-get",
+  "allow-conversation-delete",
+  "allow-conversation-set-model",
+  "allow-model-change-list",
+  "allow-message-list",
+  "allow-chat-send",
+  "allow-chat-cancel",
+  "allow-storage-info",
+  "allow-diagnostics-info",
+  "allow-shell-hide-panel",
+  "allow-shell-quit",
+  "allow-shell-open-external",
+]

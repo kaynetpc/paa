@@ -31,15 +31,6 @@ pub fn conversation_delete(gate: State<'_, DbGate>, id: String) -> Result<(), Ap
 }
 
 #[tauri::command]
-pub fn conversation_rename(
-    gate: State<'_, DbGate>,
-    id: String,
-    title: String,
-) -> Result<Conversation, AppError> {
-    gate.wait()?.rename_conversation(&id, &title)
-}
-
-#[tauri::command]
 pub fn conversation_set_model(
     gate: State<'_, DbGate>,
     id: String,
