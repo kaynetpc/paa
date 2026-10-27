@@ -7,6 +7,7 @@ import {
   setProviderModel,
 } from "../../lib/tauri/providers";
 import type { ModelInfo } from "../../types/provider";
+import { button, field } from "./controls";
 
 type SetupScreenProps = {
   hasKey: boolean;
@@ -126,7 +127,7 @@ export function SetupScreen({ hasKey, hint, onFinished }: SetupScreenProps) {
             autoCorrect="off"
             spellCheck={false}
             value={key}
-            className="rounded border border-neutral-300 px-2 py-1"
+            className={field}
             onChange={(event) => setKey(event.target.value)}
           />
         </label>
@@ -135,7 +136,7 @@ export function SetupScreen({ hasKey, hint, onFinished }: SetupScreenProps) {
         <label className="flex flex-col gap-1 text-sm">
           Model
           <select
-            className="rounded border border-neutral-300 px-2 py-1"
+            className={field}
             value={selected}
             onChange={(event) => setSelected(event.target.value)}
           >
@@ -152,7 +153,7 @@ export function SetupScreen({ hasKey, hint, onFinished }: SetupScreenProps) {
         {!configured && (
           <button
             type="button"
-            className="text-sm"
+            className={button.primary}
             disabled={busy || key.trim().length === 0}
             onClick={() => void testKey()}
           >
@@ -160,17 +161,17 @@ export function SetupScreen({ hasKey, hint, onFinished }: SetupScreenProps) {
           </button>
         )}
         {configured && models.length === 0 && (
-          <button type="button" className="text-sm" disabled={busy} onClick={() => void loadModels()}>
+          <button type="button" className={button.secondary} disabled={busy} onClick={() => void loadModels()}>
             Load models
           </button>
         )}
         {models.length > 0 && (
-          <button type="button" className="text-sm" disabled={busy || !selected} onClick={() => void finish()}>
+          <button type="button" className={button.primary} disabled={busy || !selected} onClick={() => void finish()}>
             Finish
           </button>
         )}
         {configured && (
-          <button type="button" className="text-sm text-neutral-500" disabled={busy} onClick={() => void remove()}>
+          <button type="button" className={button.quiet} disabled={busy} onClick={() => void remove()}>
             Remove key
           </button>
         )}

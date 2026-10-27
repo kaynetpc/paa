@@ -10,6 +10,7 @@ import {
 import { getConversation } from "../../lib/tauri/conversations";
 import type { Conversation } from "../../types/conversation";
 import type { ChatMessage } from "../../types/message";
+import { button, field } from "./controls";
 import { MarkdownView } from "./MarkdownView";
 
 type ChatScreenProps = {
@@ -145,11 +146,16 @@ export function ChatScreen({ conversation, onBack, onTitle }: ChatScreenProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-3 border-b border-neutral-200 px-4 py-2">
-        <button type="button" className="text-sm text-neutral-500" onClick={onBack}>
+      <div className="flex items-center gap-3 border-b border-neutral-200 px-3 py-2">
+        <button type="button" className={button.quiet} onClick={onBack}>
           Back
         </button>
-        <h2 className="truncate text-sm font-medium">{conversation.title}</h2>
+        <div className="min-w-0">
+          <h2 className="truncate text-sm font-medium">{conversation.title}</h2>
+          {conversation.model && (
+            <p className="truncate text-xs text-neutral-500">{conversation.model}</p>
+          )}
+        </div>
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
         {status === "loading" && <p className="text-sm text-neutral-500">Loading messages…</p>}
@@ -160,7 +166,7 @@ export function ChatScreen({ conversation, onBack, onTitle }: ChatScreenProps) {
           <p className="text-sm text-neutral-500">Send a message to start.</p>
         )}
         {status === "ready" && cursor && (
-          <button type="button" className="mb-3 text-sm text-neutral-500" onClick={() => void earlier()}>
+          <button type="button" className={`${button.quiet} mb-3`} onClick={() => void earlier()}>
             Earlier
           </button>
         )}
@@ -180,7 +186,7 @@ export function ChatScreen({ conversation, onBack, onTitle }: ChatScreenProps) {
         }}
       >
         <textarea
-          className="min-h-16 flex-1 resize-none rounded border border-neutral-300 px-2 py-1 text-sm"
+          className={`${field} min-h-16 flex-1 resize-none`}
           value={draft}
           placeholder="Message"
           disabled={streaming || pending}
@@ -188,11 +194,11 @@ export function ChatScreen({ conversation, onBack, onTitle }: ChatScreenProps) {
           onKeyDown={onKeyDown}
         />
         {streaming ? (
-          <button type="button" className="text-sm" onClick={() => void stop()}>
+          <button type="button" className={button.secondary} onClick={() => void stop()}>
             Stop
           </button>
         ) : (
-          <button type="submit" className="text-sm" disabled={pending || draft.trim() === ""}>
+          <button type="submit" className={button.primary} disabled={pending || draft.trim() === ""}>
             Send
           </button>
         )}
@@ -202,19 +208,28 @@ export function ChatScreen({ conversation, onBack, onTitle }: ChatScreenProps) {
 }
 
 function MessageView({ message }: { message: ChatMessage }) {
+  const mine = message.role === "user";
   const failed = message.status === "failed" ? messageError(message.errorCode) : "";
   return (
-    <article className="flex flex-col gap-1">
-      <p className="text-xs text-neutral-500">{message.role === "user" ? "You" : "PAA"}</p>
-      {message.role === "assistant" && message.status !== "streaming" ? (
-        <div className="text-sm">
+    <article className={mine ? "flex flex-col items-end gap-1" : "flex flex-col items-start gap-1"}>
+      <p className="px-1 text-xs text-neutral-500">{mine ? "You" : "PAA"}</p>
+      <div
+        className={
+          mine
+            ? "max-w-[85%] rounded-2xl bg-neutral-900 px-3 py-2 text-sm text-white"
+            : "max-w-[90%] rounded-2xl bg-neutral-100 px-3 py-2 text-sm text-neutral-900"
+        }
+      >
+        {message.role === "assistant" && message.status !== "streaming" ? (
           <MarkdownView source={message.content} />
-        </div>
-      ) : (
-        <p className="whitespace-pre-wrap text-sm">{message.content || (message.status === "streaming" ? "…" : "")}</p>
-      )}
-      {message.status === "cancelled" && <p className="text-xs text-neutral-500">Stopped</p>}
-      {failed && <p className="text-sm text-red-700">{failed}</p>}
+        ) : (
+          <p className="whitespace-pre-wrap">
+            {message.content || (message.status === "streaming" ? "…" : "")}
+          </p>
+        )}
+        {message.status === "cancelled" && <p className="mt-1 text-xs text-neutral-500">Stopped</p>}
+        {failed && <p className="mt-1 text-sm text-red-700">{failed}</p>}
+      </div>
     </article>
   );
 }

@@ -9,6 +9,7 @@ import { providerStatus } from "../../lib/tauri/providers";
 import { hidePanel, quitApp } from "../../lib/tauri/shell";
 import type { Conversation } from "../../types/conversation";
 import { ChatScreen } from "./ChatScreen";
+import { button } from "./controls";
 import { SetupScreen } from "./SetupScreen";
 
 export function PanelWindow() {
@@ -49,7 +50,7 @@ export function PanelWindow() {
     <section className="flex h-full flex-col bg-white text-neutral-900">
       <header className="flex items-center justify-between border-b border-neutral-200 px-4 py-3">
         <h1 className="text-sm font-medium">PAA</h1>
-        <button type="button" className="text-sm text-neutral-500" onClick={() => void quitApp()}>
+        <button type="button" className={button.quiet} onClick={() => void quitApp()}>
           Quit
         </button>
       </header>
@@ -133,8 +134,9 @@ function ConversationList({ onOpen }: { onOpen: (conversation: Conversation) => 
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex justify-end px-4 py-2">
-        <button type="button" className="text-sm" onClick={() => void create()}>
+      <div className="flex items-center justify-between px-4 py-3">
+        <p className="text-sm text-neutral-500">Conversations</p>
+        <button type="button" className={button.primary} onClick={() => void create()}>
           New
         </button>
       </div>
@@ -144,24 +146,23 @@ function ConversationList({ onOpen }: { onOpen: (conversation: Conversation) => 
           <p className="text-sm text-neutral-500">Conversations are unavailable.</p>
         )}
         {status === "ready" && items.length === 0 && (
-          <p className="text-sm text-neutral-500">No conversations yet.</p>
+          <p className="px-2 text-sm text-neutral-500">No conversations yet. Start one with New.</p>
         )}
         {status === "ready" && items.length > 0 && (
           <ul className="flex flex-col gap-1">
             {items.map((item) => (
-              <li key={item.id} className="flex items-center justify-between gap-3 px-2 py-2">
+              <li key={item.id} className="flex items-center gap-2 rounded-lg px-2 py-2 hover:bg-neutral-50">
                 <button
                   type="button"
-                  className="min-w-0 flex-1 truncate text-left text-sm"
+                  className="min-w-0 flex-1 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"
                   onClick={() => onOpen(item)}
                 >
-                  {item.title}
+                  <span className="block truncate text-sm">{item.title}</span>
+                  {item.model && (
+                    <span className="block truncate text-xs text-neutral-500">{item.model}</span>
+                  )}
                 </button>
-                <button
-                  type="button"
-                  className="text-xs text-neutral-500"
-                  onClick={() => void remove(item.id)}
-                >
+                <button type="button" className={button.danger} onClick={() => void remove(item.id)}>
                   Delete
                 </button>
               </li>
@@ -169,11 +170,7 @@ function ConversationList({ onOpen }: { onOpen: (conversation: Conversation) => 
           </ul>
         )}
         {status === "ready" && cursor && (
-          <button
-            type="button"
-            className="mt-2 px-2 text-sm text-neutral-500"
-            onClick={() => void more()}
-          >
+          <button type="button" className={`${button.quiet} mt-2`} onClick={() => void more()}>
             More
           </button>
         )}
