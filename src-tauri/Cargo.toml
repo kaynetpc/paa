@@ -30,7 +30,9 @@ ureq = "2"
 uuid = { version = "1", features = ["v4"] }
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security_Credentials"] }
 zeroize = "1"
+opener = "0.7"
 tauri-plugin-global-shortcut = "2"
+url = "2"
 tauri-plugin-single-instance = "2"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt", "time"] }

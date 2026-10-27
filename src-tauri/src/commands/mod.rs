@@ -36,6 +36,7 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         ops::diagnostics_info,
         shell::shell_open_panel,
         shell::shell_hide_panel,
-        shell::shell_quit
+        shell::shell_quit,
+        shell::shell_open_external
     ]
 }

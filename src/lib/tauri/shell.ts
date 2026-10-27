@@ -11,3 +11,7 @@ export function hidePanel(): Promise<void> {
 export function quitApp(): Promise<void> {
   return invoke("shell_quit");
 }
+
+export function openExternal(url: string): Promise<void> {
+  return invoke("shell_open_external", { url });
+}

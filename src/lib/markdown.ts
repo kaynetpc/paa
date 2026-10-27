@@ -1,138 +1,189 @@
-export type Inline =
-  | { type: "text"; text: string }
-  | { type: "code"; text: string }
-  | { type: "link"; text: string; href: string };
+import bash from "highlight.js/lib/languages/bash";
+import c from "highlight.js/lib/languages/c";
+import cpp from "highlight.js/lib/languages/cpp";
+import css from "highlight.js/lib/languages/css";
+import go from "highlight.js/lib/languages/go";
+import java from "highlight.js/lib/languages/java";
+import javascript from "highlight.js/lib/languages/javascript";
+import json from "highlight.js/lib/languages/json";
+import markdown from "highlight.js/lib/languages/markdown";
+import python from "highlight.js/lib/languages/python";
+import rust from "highlight.js/lib/languages/rust";
+import sql from "highlight.js/lib/languages/sql";
+import typescript from "highlight.js/lib/languages/typescript";
+import xml from "highlight.js/lib/languages/xml";
+import yaml from "highlight.js/lib/languages/yaml";
+import hljs from "highlight.js/lib/core";
+import { Marked } from "marked";
+import sanitizeHtml from "sanitize-html";
 
-export type Block =
-  | { type: "paragraph"; children: Inline[] }
-  | { type: "codeblock"; text: string };
+hljs.registerLanguage("javascript", javascript);
+hljs.registerLanguage("js", javascript);
+hljs.registerLanguage("typescript", typescript);
+hljs.registerLanguage("ts", typescript);
+hljs.registerLanguage("python", python);
+hljs.registerLanguage("py", python);
+hljs.registerLanguage("rust", rust);
+hljs.registerLanguage("rs", rust);
+hljs.registerLanguage("json", json);
+hljs.registerLanguage("bash", bash);
+hljs.registerLanguage("sh", bash);
+hljs.registerLanguage("shell", bash);
+hljs.registerLanguage("css", css);
+hljs.registerLanguage("html", xml);
+hljs.registerLanguage("xml", xml);
+hljs.registerLanguage("sql", sql);
+hljs.registerLanguage("go", go);
+hljs.registerLanguage("java", java);
+hljs.registerLanguage("c", c);
+hljs.registerLanguage("cpp", cpp);
+hljs.registerLanguage("c++", cpp);
+hljs.registerLanguage("markdown", markdown);
+hljs.registerLanguage("md", markdown);
+hljs.registerLanguage("yaml", yaml);
+hljs.registerLanguage("yml", yaml);
 
-export function parseMarkdown(source: string): Block[] {
-  const lines = source.replace(/\r\n/g, "\n").split("\n");
-  const blocks: Block[] = [];
-  let paragraph: string[] = [];
+const HIGHLIGHT_LIMIT = 20_000;
 
-  const flush = () => {
-    if (paragraph.length === 0) {
-      return;
-    }
-    const text = paragraph.join("\n");
-    paragraph = [];
-    blocks.push({ type: "paragraph", children: parseInline(text) });
-  };
+const parser = new Marked({ gfm: true, breaks: false });
+parser.use({
+  renderer: {
+    html({ text }) {
+      return escapeHtml(text);
+    },
+    image({ text }) {
+      return escapeHtml(text);
+    },
+    code({ text, lang }) {
+      const highlighted = highlightCode(text, lang);
+      return `<div class="paa-code"><button type="button" data-paa-copy="true">Copy</button><pre><code class="hljs">${highlighted}</code></pre></div>`;
+    },
+  },
+});
 
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index] ?? "";
-    if (line.startsWith("```")) {
-      flush();
-      const collected: string[] = [];
-      index += 1;
-      while (index < lines.length && !(lines[index] ?? "").startsWith("```")) {
-        collected.push(lines[index] ?? "");
-        index += 1;
-      }
-      blocks.push({ type: "codeblock", text: collected.join("\n") });
-      continue;
-    }
-    if (line.trim() === "") {
-      flush();
-      continue;
-    }
-    paragraph.push(line);
-  }
-  flush();
-  return blocks;
-}
+const SANITIZE: sanitizeHtml.IOptions = {
+  allowedTags: [
+    "p",
+    "br",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "strong",
+    "em",
+    "del",
+    "ul",
+    "ol",
+    "li",
+    "blockquote",
+    "table",
+    "thead",
+    "tbody",
+    "tr",
+    "th",
+    "td",
+    "code",
+    "pre",
+    "span",
+    "a",
+    "div",
+    "button",
+    "hr",
+  ],
+  allowedAttributes: {
+    a: ["href", "rel", "target"],
+    code: ["class"],
+    span: ["class"],
+    div: ["class"],
+    button: ["type", "data-paa-copy"],
+  },
+  allowedClasses: {
+    code: [/^hljs(?:-[a-z0-9]+)*$/],
+    span: [/^hljs(?:-[a-z0-9]+)*$/],
+    div: ["paa-code"],
+  },
+  allowedSchemes: ["http", "https"],
+  allowedSchemesByTag: { a: ["http", "https"] },
+  allowProtocolRelative: false,
+  disallowedTagsMode: "discard",
+  transformTags: {
+    a: safeAnchor,
+  },
+};
 
-function parseInline(source: string): Inline[] {
-  const nodes: Inline[] = [];
-  let text = "";
-  const pushText = () => {
-    if (!text) {
-      return;
-    }
-    nodes.push({ type: "text", text });
-    text = "";
-  };
-
-  for (let index = 0; index < source.length; ) {
-    if (source.startsWith("![", index)) {
-      const image = readLink(source, index + 1);
-      if (image) {
-        text += image.label;
-        index = image.end;
-        continue;
-      }
-    }
-    if (source[index] === "[") {
-      const link = readLink(source, index);
-      if (link) {
-        pushText();
-        if (isSafeHttp(link.href)) {
-          nodes.push({ type: "link", text: link.label, href: link.href });
-        } else {
-          text += link.label;
-        }
-        index = link.end;
-        continue;
-      }
-    }
-    if (source[index] === "`") {
-      const end = source.indexOf("`", index + 1);
-      if (end > index + 1) {
-        pushText();
-        nodes.push({ type: "code", text: source.slice(index + 1, end) });
-        index = end + 1;
-        continue;
-      }
-    }
-    text += source[index];
-    index += 1;
-  }
-  pushText();
-  return nodes;
-}
-
-function readLink(
-  source: string,
-  start: number,
-): { label: string; href: string; end: number } | null {
-  if (source[start] !== "[") {
-    return null;
-  }
-  const labelEnd = source.indexOf("]", start + 1);
-  if (labelEnd < 0 || source[labelEnd + 1] !== "(") {
-    return null;
-  }
-  let depth = 1;
-  let cursor = labelEnd + 2;
-  while (cursor < source.length && depth > 0) {
-    const char = source[cursor];
-    if (char === "(") {
-      depth += 1;
-    } else if (char === ")") {
-      depth -= 1;
-    }
-    if (depth === 0) {
-      break;
-    }
-    cursor += 1;
-  }
-  if (depth !== 0) {
-    return null;
+function safeAnchor(_tagName: string, attribs: sanitizeHtml.Attributes): sanitizeHtml.Tag {
+  const href = attribs.href ?? "";
+  if (!isSafeHttp(href)) {
+    return { tagName: "span", attribs: {} };
   }
   return {
-    label: source.slice(start + 1, labelEnd),
-    href: source.slice(labelEnd + 2, cursor).trim(),
-    end: cursor + 1,
+    tagName: "a",
+    attribs: {
+      href,
+      rel: "noopener noreferrer",
+      target: "_blank",
+    },
   };
 }
 
-function isSafeHttp(href: string): boolean {
+/** Close an unfinished fence so later tokens are not swallowed while a reply is still streaming. */
+export function stabilizeMarkdown(source: string): string {
+  const fences = source.match(/^```/gm);
+  if ((fences?.length ?? 0) % 2 === 1) {
+    return `${source}\n\`\`\``;
+  }
+  return source;
+}
+
+export function isSafeHttp(href: string): boolean {
+  if (href.trim() !== href || hasControlOrSpace(href)) {
+    return false;
+  }
   try {
     const url = new URL(href);
     return url.protocol === "http:" || url.protocol === "https:";
   } catch {
     return false;
   }
+}
+
+/** Render untrusted Markdown to a sanitized HTML fragment. Raw HTML is never kept. */
+export function renderMarkdown(source: string): string {
+  const html = parser.parse(stabilizeMarkdown(source), { async: false });
+  return sanitizeHtml(html, SANITIZE);
+}
+
+function highlightCode(text: string, lang: string | undefined): string {
+  if (text.length > HIGHLIGHT_LIMIT) {
+    return escapeHtml(text);
+  }
+  const name = lang?.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+  if (!name || !/^[a-z0-9+#-]+$/.test(name) || !hljs.getLanguage(name)) {
+    return escapeHtml(text);
+  }
+  try {
+    return hljs.highlight(text, { language: name, ignoreIllegals: true }).value;
+  } catch {
+    return escapeHtml(text);
+  }
+}
+
+function hasControlOrSpace(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    if (value.charCodeAt(index) <= 32) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }

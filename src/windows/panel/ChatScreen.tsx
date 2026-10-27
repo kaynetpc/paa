@@ -312,7 +312,7 @@ function MessageView({ message, onRetry }: { message: ChatMessage; onRetry?: () 
             : "max-w-[90%] rounded-2xl bg-neutral-100 px-3 py-2 text-sm text-neutral-900"
         }
       >
-        {message.role === "assistant" && message.status !== "streaming" ? (
+        {message.role === "assistant" && message.content ? (
           <MarkdownView source={message.content} />
         ) : (
           <p className="whitespace-pre-wrap">

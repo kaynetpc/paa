@@ -76,3 +76,140 @@ body {
 .paa-shell .focus-visible\:outline-red-700:focus-visible {
   outline-color: var(--paa-focus-ring);
 }
+
+.paa-md {
+  max-width: 100%;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  color: var(--paa-text);
+}
+
+.paa-md > :first-child {
+  margin-top: 0;
+}
+
+.paa-md > :last-child {
+  margin-bottom: 0;
+}
+
+.paa-md p,
+.paa-md ul,
+.paa-md ol,
+.paa-md blockquote,
+.paa-md table,
+.paa-md pre {
+  margin: 0.45em 0;
+}
+
+.paa-md h1,
+.paa-md h2,
+.paa-md h3,
+.paa-md h4,
+.paa-md h5,
+.paa-md h6 {
+  margin: 0.7em 0 0.3em;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.paa-md h1 {
+  font-size: 1.15em;
+}
+
+.paa-md h2 {
+  font-size: 1.08em;
+}
+
+.paa-md h3,
+.paa-md h4,
+.paa-md h5,
+.paa-md h6 {
+  font-size: 1em;
+}
+
+.paa-md ul,
+.paa-md ol {
+  padding-left: 1.25em;
+}
+
+.paa-md blockquote {
+  border-left: 3px solid var(--paa-border);
+  padding-left: 0.7em;
+  color: var(--paa-text-secondary);
+}
+
+.paa-md a {
+  color: var(--paa-focus-ring);
+  text-decoration: underline;
+}
+
+.paa-md table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.paa-md th,
+.paa-md td {
+  border: 1px solid var(--paa-border);
+  padding: 0.3em 0.5em;
+  text-align: left;
+}
+
+.paa-md code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.92em;
+}
+
+.paa-md p code,
+.paa-md li code {
+  border-radius: 0.25em;
+  background: var(--paa-surface);
+  padding: 0.05em 0.3em;
+}
+
+.paa-code {
+  position: relative;
+  max-width: 100%;
+}
+
+.paa-code pre {
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 0.5em;
+  background: var(--paa-surface);
+  padding: 0.7em 0.8em;
+}
+
+.paa-code button {
+  position: absolute;
+  top: 0.35em;
+  right: 0.35em;
+  border: 1px solid var(--paa-border);
+  border-radius: 0.35em;
+  background: var(--paa-surface-secondary);
+  color: var(--paa-text);
+  padding: 0.1em 0.45em;
+  font-size: 0.75em;
+}
+
+.paa-md .hljs-keyword,
+.paa-md .hljs-selector-tag,
+.paa-md .hljs-built_in {
+  color: var(--paa-focus-ring);
+}
+
+.paa-md .hljs-string,
+.paa-md .hljs-attr {
+  color: var(--paa-success);
+}
+
+.paa-md .hljs-number,
+.paa-md .hljs-literal {
+  color: var(--paa-warning);
+}
+
+.paa-md .hljs-comment {
+  color: var(--paa-text-secondary);
+}

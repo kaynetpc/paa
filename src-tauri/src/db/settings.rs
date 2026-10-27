@@ -128,7 +128,11 @@ impl Database {
                 set_key(&tx, "panel_height", &value.to_string())?;
             }
             if let Some(value) = &patch.theme_colors {
-                let stored = if value.trim().is_empty() { "{}" } else { value.trim() };
+                let stored = if value.trim().is_empty() {
+                    "{}"
+                } else {
+                    value.trim()
+                };
                 set_key(&tx, "theme_colors", stored)?;
             }
             tx.commit().map_err(db_err)?;
@@ -294,7 +298,8 @@ fn validate_theme_colors(value: &str) -> Result<(), AppError> {
     if value.len() > 4096 {
         return Err(AppError::InvalidConfig);
     }
-    let parsed: serde_json::Value = serde_json::from_str(value).map_err(|_| AppError::InvalidConfig)?;
+    let parsed: serde_json::Value =
+        serde_json::from_str(value).map_err(|_| AppError::InvalidConfig)?;
     let Some(object) = parsed.as_object() else {
         return Err(AppError::InvalidConfig);
     };
@@ -305,7 +310,9 @@ fn validate_theme_colors(value: &str) -> Result<(), AppError> {
             };
             if id.is_empty()
                 || id.len() > 32
-                || !id.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
+                || !id
+                    .chars()
+                    .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
             {
                 return Err(AppError::InvalidConfig);
             }
@@ -334,9 +341,7 @@ fn validate_theme_colors(value: &str) -> Result<(), AppError> {
 
 fn is_hex_color(value: &str) -> bool {
     let bytes = value.as_bytes();
-    bytes.len() == 7
-        && bytes[0] == b'#'
-        && bytes[1..].iter().all(|byte| byte.is_ascii_hexdigit())
+    bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn validate_shortcut(value: &str) -> Result<(), AppError> {
@@ -406,7 +411,9 @@ mod tests {
         let updated = temp
             .db()
             .update_settings(&SettingsPatch {
-                theme_colors: Some(r##"{"id":"paa","light":{"background":"#112233"}}"##.to_string()),
+                theme_colors: Some(
+                    r##"{"id":"paa","light":{"background":"#112233"}}"##.to_string(),
+                ),
                 ..SettingsPatch::default()
             })
             .unwrap();
