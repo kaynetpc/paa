@@ -153,6 +153,62 @@ impl Database {
             Ok(())
         }
     }
+
+    pub fn set_conversation_model(&self, id: &str, model: &str) -> Result<Conversation, AppError> {
+        require_id(id)?;
+        let model = clean_model(model)?;
+        let current = self.get_conversation(id)?;
+        if current.model == model {
+            return Ok(current);
+        }
+        let stamp = now();
+        let change_id = new_id();
+        {
+            let conn = self.lock()?;
+            let tx = conn.unchecked_transaction().map_err(db_err)?;
+            let changed = tx
+                .execute(
+                    "UPDATE conversations SET model = ?1, updated_at = ?2 WHERE id = ?3",
+                    rusqlite::params![model, stamp, id],
+                )
+                .map_err(db_err)?;
+            if changed == 0 {
+                return Err(AppError::InvalidConfig);
+            }
+            tx.execute(
+                "INSERT INTO model_changes (id, conversation_id, model, created_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params![change_id, id, model, stamp],
+            )
+            .map_err(db_err)?;
+            tx.commit().map_err(db_err)?;
+        }
+        self.get_conversation(id)
+    }
+
+    pub fn list_model_changes(&self, conversation_id: &str) -> Result<Vec<ModelChange>, AppError> {
+        require_id(conversation_id)?;
+        let conn = self.lock()?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, conversation_id, model, created_at
+                 FROM model_changes
+                 WHERE conversation_id = ?1
+                 ORDER BY created_at, id",
+            )
+            .map_err(db_err)?;
+        let rows = stmt
+            .query_map([conversation_id], |row| {
+                Ok(ModelChange {
+                    id: row.get(0)?,
+                    conversation_id: row.get(1)?,
+                    model: row.get(2)?,
+                    created_at: row.get(3)?,
+                })
+            })
+            .map_err(db_err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
+    }
 }
 
 fn map_conversation(row: &rusqlite::Row<'_>) -> rusqlite::Result<Conversation> {
@@ -207,6 +263,24 @@ pub(crate) fn page_from<T>(
     Page {
         items: std::mem::take(items),
         next_cursor,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelChange {
+    pub id: String,
+    pub conversation_id: String,
+    pub model: String,
+    pub created_at: String,
+}
+
+fn clean_model(model: &str) -> Result<String, AppError> {
+    let model = model.trim();
+    if model.is_empty() || model.chars().count() > 128 || model.chars().any(char::is_control) {
+        Err(AppError::InvalidConfig)
+    } else {
+        Ok(model.to_string())
     }
 }
 
@@ -308,6 +382,65 @@ mod tests {
             temp.db()
                 .create_conversation(Some(&"x".repeat(121)))
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn a_model_change_keeps_its_timestamp_and_the_earlier_message() {
+        let temp = TempDb::open();
+        let conversation = temp
+            .db()
+            .insert_conversation(
+                "openai",
+                Some("Chat"),
+                "gpt-4o-mini",
+                "2026-01-01T00:00:00.000Z",
+                "2026-01-01T00:00:00.000Z",
+            )
+            .unwrap();
+        temp.db()
+            .insert_message(&conversation.id, "user", "hello", "complete")
+            .unwrap();
+        let updated = temp
+            .db()
+            .set_conversation_model(&conversation.id, "gpt-4o")
+            .unwrap();
+        assert_eq!(updated.model, "gpt-4o");
+        let changes = temp.db().list_model_changes(&conversation.id).unwrap();
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].model, "gpt-4o");
+        assert!(changes[0].created_at.contains('T'));
+        let again = temp
+            .db()
+            .set_conversation_model(&conversation.id, "gpt-4o")
+            .unwrap();
+        assert_eq!(again.model, "gpt-4o");
+        assert_eq!(
+            temp.db()
+                .list_model_changes(&conversation.id)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            temp.db()
+                .list_messages(&conversation.id, None, None)
+                .unwrap()
+                .items[0]
+                .content,
+            "hello"
+        );
+        assert!(
+            temp.db()
+                .set_conversation_model(&conversation.id, " ")
+                .is_err()
+        );
+        temp.db().delete_conversation(&conversation.id).unwrap();
+        assert!(
+            temp.db()
+                .list_model_changes(&conversation.id)
+                .unwrap()
+                .is_empty()
         );
     }
 }

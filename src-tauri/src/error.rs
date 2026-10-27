@@ -17,6 +17,8 @@ pub enum AppError {
     Network,
     #[error("The provider is rate limiting requests.")]
     RateLimit,
+    #[error("The provider account needs credits for this request.")]
+    PaymentRequired,
     #[error("The configuration is invalid.")]
     InvalidConfig,
     #[error("A response is already being generated.")]
@@ -42,6 +44,7 @@ impl AppError {
             "PROVIDER_UNAVAILABLE" => Self::ProviderUnavailable,
             "NETWORK" => Self::Network,
             "RATE_LIMIT" => Self::RateLimit,
+            "PAYMENT_REQUIRED" => Self::PaymentRequired,
             "INVALID_CONFIG" => Self::InvalidConfig,
             "BUSY" => Self::Busy,
             "DATABASE" => Self::Database,
@@ -58,6 +61,7 @@ impl AppError {
             Self::ProviderUnavailable => "PROVIDER_UNAVAILABLE",
             Self::Network => "NETWORK",
             Self::RateLimit => "RATE_LIMIT",
+            Self::PaymentRequired => "PAYMENT_REQUIRED",
             Self::InvalidConfig => "INVALID_CONFIG",
             Self::Busy => "BUSY",
             Self::Database => "DATABASE",
@@ -84,11 +88,12 @@ impl Serialize for AppError {
 mod tests {
     use super::AppError;
 
-    const VARIANTS: [AppError; 10] = [
+    const VARIANTS: [AppError; 11] = [
         AppError::InvalidKey,
         AppError::ProviderUnavailable,
         AppError::Network,
         AppError::RateLimit,
+        AppError::PaymentRequired,
         AppError::InvalidConfig,
         AppError::Busy,
         AppError::Database,
@@ -111,6 +116,7 @@ mod tests {
                 "PROVIDER_UNAVAILABLE",
                 "NETWORK",
                 "RATE_LIMIT",
+                "PAYMENT_REQUIRED",
                 "INVALID_CONFIG",
                 "BUSY",
                 "DATABASE",

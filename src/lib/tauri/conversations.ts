@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Conversation, Page } from "../../types/conversation";
+import type { Conversation, ModelChange, Page } from "../../types/conversation";
 
 export function createConversation(title?: string): Promise<Conversation> {
   return invoke<Conversation>("conversation_create", { title: title ?? null });
@@ -18,4 +18,12 @@ export function deleteConversation(id: string): Promise<void> {
 
 export function getConversation(id: string): Promise<Conversation> {
   return invoke<Conversation>("conversation_get", { id });
+}
+
+export function setConversationModel(id: string, modelId: string): Promise<Conversation> {
+  return invoke<Conversation>("conversation_set_model", { id, modelId });
+}
+
+export function listModelChanges(conversationId: string): Promise<ModelChange[]> {
+  return invoke<ModelChange[]>("model_change_list", { conversationId });
 }

@@ -27,6 +27,8 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         conversations::conversation_get,
         conversations::conversation_delete,
         conversations::conversation_rename,
+        conversations::conversation_set_model,
+        conversations::model_change_list,
         conversations::message_list,
         chat::chat_send,
         chat::chat_cancel,

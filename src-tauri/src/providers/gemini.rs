@@ -308,6 +308,7 @@ fn map_status(status: u16) -> AppError {
     crate::security::record(&format!("gemini responded with HTTP {status}"));
     match status {
         400 | 401 | 403 => AppError::InvalidKey,
+        402 => AppError::PaymentRequired,
         429 => AppError::RateLimit,
         500..=599 => AppError::ProviderUnavailable,
         _ => AppError::InvalidConfig,

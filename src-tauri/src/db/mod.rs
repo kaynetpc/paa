@@ -14,8 +14,8 @@ use tauri::{AppHandle, Manager};
 
 use crate::error::AppError;
 
-pub use conversations::Conversation;
 pub(crate) use conversations::DEFAULT_TITLE;
+pub use conversations::{Conversation, ModelChange};
 pub use messages::Message;
 pub use settings::{Settings, SettingsPatch};
 
@@ -316,7 +316,7 @@ mod tests {
         let info = temp.db().storage_info(&temp.path()).unwrap();
         assert_eq!(info.conversation_count, 1);
         assert!(info.bytes > 0);
-        assert_eq!(temp.db().migration_version().unwrap(), 1);
+        assert_eq!(temp.db().migration_version().unwrap(), 2);
         let json = serde_json::to_string(&info).unwrap();
         assert!(!json.contains("secret-body-not-in-storage"));
         assert!(json.contains("paa.sqlite"));

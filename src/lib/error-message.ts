@@ -3,6 +3,7 @@ const ERROR_TEXT: Record<string, string> = {
   PROVIDER_UNAVAILABLE: "The provider is unavailable.",
   NETWORK: "The network request failed.",
   RATE_LIMIT: "The provider is rate limiting requests.",
+  PAYMENT_REQUIRED: "The provider account needs credits for this request.",
   INVALID_CONFIG: "The configuration is invalid.",
   BUSY: "A response is already being generated.",
   DATABASE: "The local database request failed.",

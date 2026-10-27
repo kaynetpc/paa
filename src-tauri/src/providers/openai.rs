@@ -323,6 +323,7 @@ fn map_status(provider: &str, status: u16) -> AppError {
     crate::security::record(&format!("{provider} responded with HTTP {status}"));
     match status {
         401 | 403 => AppError::InvalidKey,
+        402 => AppError::PaymentRequired,
         429 => AppError::RateLimit,
         500..=599 => AppError::ProviderUnavailable,
         _ => AppError::InvalidConfig,
@@ -406,6 +407,14 @@ mod tests {
                 .test_key(FIXTURE)
                 .unwrap_err(),
             AppError::RateLimit
+        );
+
+        let unpaid = serve(402, "{}");
+        assert_eq!(
+            OpenAiProvider::with_base(&unpaid)
+                .test_key(FIXTURE)
+                .unwrap_err(),
+            AppError::PaymentRequired
         );
 
         let down = serve(503, "{}");

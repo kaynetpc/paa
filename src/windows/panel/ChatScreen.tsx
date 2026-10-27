@@ -7,9 +7,10 @@ import {
   listMessages,
   type ChatDelta,
 } from "../../lib/tauri/chat";
-import { getConversation } from "../../lib/tauri/conversations";
-import { providerLabel } from "../../lib/tauri/providers";
-import type { Conversation } from "../../types/conversation";
+import { getConversation, listModelChanges, setConversationModel } from "../../lib/tauri/conversations";
+import { listProviderModels, providerLabel } from "../../lib/tauri/providers";
+import type { Conversation, ModelChange } from "../../types/conversation";
+import type { ModelInfo } from "../../types/provider";
 import type { ChatMessage } from "../../types/message";
 import { button, field } from "./controls";
 import { MarkdownView } from "./MarkdownView";
@@ -18,14 +19,18 @@ type ChatScreenProps = {
   conversation: Conversation;
   onBack: () => void;
   onTitle: (title: string) => void;
+  onModel: (model: string) => void;
 };
 
-export function ChatScreen({ conversation, onBack, onTitle }: ChatScreenProps) {
+export function ChatScreen({ conversation, onBack, onTitle, onModel }: ChatScreenProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [changes, setChanges] = useState<ModelChange[]>([]);
+  const [models, setModels] = useState<ModelInfo[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [draft, setDraft] = useState("");
   const [pending, setPending] = useState(false);
+  const [switching, setSwitching] = useState(false);
   const [error, setError] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
   const streaming = messages.some((message) => message.status === "streaming");
@@ -34,12 +39,13 @@ export function ChatScreen({ conversation, onBack, onTitle }: ChatScreenProps) {
     let active = true;
     const stops: Array<() => void> = [];
     const reload = () => {
-      listMessages(conversation.id)
-        .then((page) => {
+      Promise.all([listMessages(conversation.id), listModelChanges(conversation.id)])
+        .then(([page, nextChanges]) => {
           if (!active) {
             return;
           }
           setMessages(page.items.slice().reverse());
+          setChanges(nextChanges);
           setCursor(page.nextCursor);
           setStatus("ready");
         })
@@ -86,8 +92,26 @@ export function ChatScreen({ conversation, onBack, onTitle }: ChatScreenProps) {
   }, [conversation.id]);
 
   useEffect(() => {
+    let active = true;
+    listProviderModels(conversation.providerId)
+      .then((next) => {
+        if (active) {
+          setModels(next);
+        }
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setError(errorMessage(cause));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [conversation.providerId]);
+
+  useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages]);
+  }, [messages, changes]);
 
   async function earlier() {
     if (!cursor) {
@@ -136,6 +160,23 @@ export function ChatScreen({ conversation, onBack, onTitle }: ChatScreenProps) {
     void sendText(draft, true);
   }
 
+  async function chooseModel(modelId: string) {
+    if (!modelId || modelId === conversation.model || streaming || pending || switching) {
+      return;
+    }
+    setSwitching(true);
+    setError("");
+    try {
+      const next = await setConversationModel(conversation.id, modelId);
+      onModel(next.model);
+      setChanges(await listModelChanges(conversation.id));
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setSwitching(false);
+    }
+  }
+
   async function stop() {
     try {
       await chatCancel(conversation.id);
@@ -157,13 +198,23 @@ export function ChatScreen({ conversation, onBack, onTitle }: ChatScreenProps) {
         <button type="button" className={button.quiet} onClick={onBack}>
           Back
         </button>
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-medium">{conversation.title}</h2>
-          {conversation.model && (
-            <p className="truncate text-xs text-neutral-500">
-              {providerLabel(conversation.providerId)} · {conversation.model}
-            </p>
-          )}
+          <label className="mt-1 flex min-w-0 items-center gap-2 text-xs text-neutral-500">
+            <span className="shrink-0">{providerLabel(conversation.providerId)}</span>
+            <select
+              className={`${field} min-w-0 flex-1 py-1 text-xs`}
+              value={conversation.model}
+              disabled={streaming || pending || switching}
+              onChange={(event) => void chooseModel(event.target.value)}
+            >
+              {modelOptions(models, conversation.model).map((model) => (
+                <option key={model.id} value={model.id}>
+                  {model.id}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
@@ -180,22 +231,30 @@ export function ChatScreen({ conversation, onBack, onTitle }: ChatScreenProps) {
           </button>
         )}
         <div className="flex flex-col gap-3">
-          {messages.map((message) => (
-            <MessageView
-              key={message.id}
-              message={message}
-              onRetry={
-                message.status === "failed" && !streaming && !pending
-                  ? () => {
-                      const text = previousUserText(messages, message.id);
-                      if (text) {
-                        void sendText(text, false);
+          {threadItems(messages, changes).map((item) =>
+            item.kind === "model" ? (
+              <p key={item.id} className="py-1 text-center text-xs text-neutral-500">
+                {item.model}
+                <span className="px-1">·</span>
+                {formatWhen(item.at)}
+              </p>
+            ) : (
+              <MessageView
+                key={item.message.id}
+                message={item.message}
+                onRetry={
+                  item.message.status === "failed" && !streaming && !pending
+                    ? () => {
+                        const text = previousUserText(messages, item.message.id);
+                        if (text) {
+                          void sendText(text, false);
+                        }
                       }
-                    }
-                  : undefined
-              }
-            />
-          ))}
+                    : undefined
+                }
+              />
+            ),
+          )}
         </div>
         <div ref={endRef} />
       </div>
@@ -234,7 +293,11 @@ function MessageView({ message, onRetry }: { message: ChatMessage; onRetry?: () 
   const failed = message.status === "failed" ? messageError(message.errorCode) : "";
   return (
     <article className={mine ? "flex flex-col items-end gap-1" : "flex flex-col items-start gap-1"}>
-      <p className="px-1 text-xs text-neutral-500">{mine ? "You" : "PAA"}</p>
+      <p className="px-1 text-xs text-neutral-500">
+        {mine ? "You" : "PAA"}
+        <span className="px-1">·</span>
+        {formatWhen(message.createdAt)}
+      </p>
       <div
         className={
           mine
@@ -259,6 +322,48 @@ function MessageView({ message, onRetry }: { message: ChatMessage; onRetry?: () 
       </div>
     </article>
   );
+}
+
+function modelOptions(models: ModelInfo[], current: string): ModelInfo[] {
+  if (current && !models.some((model) => model.id === current)) {
+    return [{ id: current }, ...models];
+  }
+  if (models.length === 0 && current) {
+    return [{ id: current }];
+  }
+  return models;
+}
+
+function threadItems(messages: ChatMessage[], changes: ModelChange[]) {
+  const items = [
+    ...messages.map((message) => ({
+      kind: "message" as const,
+      at: message.createdAt,
+      id: message.id,
+      message,
+    })),
+    ...changes.map((change) => ({
+      kind: "model" as const,
+      at: change.createdAt,
+      id: change.id,
+      model: change.model,
+    })),
+  ];
+  items.sort((left, right) => left.at.localeCompare(right.at) || left.id.localeCompare(right.id));
+  return items;
+}
+
+function formatWhen(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  return date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 function previousUserText(messages: ChatMessage[], assistantId: string): string | null {

@@ -1,6 +1,6 @@
 use tauri::State;
 
-use crate::db::{Conversation, DbGate, Message, Page};
+use crate::db::{Conversation, DbGate, Message, ModelChange, Page};
 use crate::error::AppError;
 
 #[tauri::command]
@@ -37,6 +37,23 @@ pub fn conversation_rename(
     title: String,
 ) -> Result<Conversation, AppError> {
     gate.wait()?.rename_conversation(&id, &title)
+}
+
+#[tauri::command]
+pub fn conversation_set_model(
+    gate: State<'_, DbGate>,
+    id: String,
+    model_id: String,
+) -> Result<Conversation, AppError> {
+    gate.wait()?.set_conversation_model(&id, &model_id)
+}
+
+#[tauri::command]
+pub fn model_change_list(
+    gate: State<'_, DbGate>,
+    conversation_id: String,
+) -> Result<Vec<ModelChange>, AppError> {
+    gate.wait()?.list_model_changes(&conversation_id)
 }
 
 #[tauri::command]

@@ -112,6 +112,9 @@ export function PanelWindow() {
           onTitle={(title) =>
             setChat((current) => (current ? { ...current, title } : current))
           }
+          onModel={(model) =>
+            setChat((current) => (current ? { ...current, model } : current))
+          }
         />
       )}
       {view === "home" && !chat && <ConversationList onOpen={setChat} />}
