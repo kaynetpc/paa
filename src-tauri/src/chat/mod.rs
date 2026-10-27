@@ -231,6 +231,7 @@ fn settle(job: &Job, partial: &str, outcome: Result<Usage, AppError>) {
                 usage.prompt_tokens,
                 usage.completion_tokens,
             ) {
+                crate::security::record(&format!("error {}", error.code()));
                 job.events.error(&job.assistant_id, error);
                 return;
             }
@@ -249,6 +250,7 @@ fn settle(job: &Job, partial: &str, outcome: Result<Usage, AppError>) {
             job.events.cancelled(&job.assistant_id, partial);
         }
         Err(error) => {
+            crate::security::record(&format!("error {}", error.code()));
             let _ = job.db.finish_message(
                 &job.assistant_id,
                 partial,

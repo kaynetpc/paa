@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { applyAppearance } from "../../lib/appearance";
 import {
   createConversation,
   deleteConversation,
@@ -6,14 +7,16 @@ import {
 } from "../../lib/tauri/conversations";
 import { appStatus } from "../../lib/tauri/app";
 import { providerStatus } from "../../lib/tauri/providers";
+import { settingsGet } from "../../lib/tauri/settings";
 import { hidePanel, quitApp } from "../../lib/tauri/shell";
 import type { Conversation } from "../../types/conversation";
 import { ChatScreen } from "./ChatScreen";
 import { button } from "./controls";
+import { SettingsScreen } from "./SettingsScreen";
 import { SetupScreen } from "./SetupScreen";
 
 export function PanelWindow() {
-  const [view, setView] = useState<"loading" | "setup" | "home" | "error">("loading");
+  const [view, setView] = useState<"loading" | "setup" | "home" | "settings" | "error">("loading");
   const [hasKey, setHasKey] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [chat, setChat] = useState<Conversation | null>(null);
@@ -26,11 +29,12 @@ export function PanelWindow() {
     }
     window.addEventListener("keydown", onKey);
     let active = true;
-    Promise.all([appStatus(), providerStatus()])
-      .then(([app, provider]) => {
+    Promise.all([appStatus(), providerStatus(), settingsGet()])
+      .then(([app, provider, settings]) => {
         if (!active) {
           return;
         }
+        applyAppearance(settings.appearance);
         setHasKey(provider.hasKey);
         setHint(provider.hint);
         setView(app.setupComplete && provider.model ? "home" : "setup");
@@ -40,19 +44,34 @@ export function PanelWindow() {
           setView("error");
         }
       });
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const onScheme = () => {
+      if (document.documentElement.dataset.appearance === "system") {
+        applyAppearance("system");
+      }
+    };
+    media.addEventListener("change", onScheme);
     return () => {
       active = false;
       window.removeEventListener("keydown", onKey);
+      media.removeEventListener("change", onScheme);
     };
   }, []);
 
   return (
-    <section className="flex h-full flex-col bg-white text-neutral-900">
+    <section className="paa-shell flex h-full flex-col text-neutral-900">
       <header className="flex items-center justify-between border-b border-neutral-200 px-4 py-3">
         <h1 className="text-sm font-medium">PAA</h1>
-        <button type="button" className={button.quiet} onClick={() => void quitApp()}>
-          Quit
-        </button>
+        <div className="flex items-center gap-1">
+          {view === "home" && (
+            <button type="button" className={button.quiet} onClick={() => setView("settings")}>
+              Settings
+            </button>
+          )}
+          <button type="button" className={button.quiet} onClick={() => void quitApp()}>
+            Quit
+          </button>
+        </div>
       </header>
       {view === "loading" && <p className="px-4 py-4 text-sm text-neutral-500">Loading…</p>}
       {view === "error" && (
@@ -60,6 +79,17 @@ export function PanelWindow() {
       )}
       {view === "setup" && (
         <SetupScreen hasKey={hasKey} hint={hint} onFinished={() => setView("home")} />
+      )}
+      {view === "settings" && (
+        <SettingsScreen
+          onBack={() => setView("home")}
+          onKeyRemoved={() => {
+            setHasKey(false);
+            setHint(null);
+            setChat(null);
+            setView("setup");
+          }}
+        />
       )}
       {view === "home" && chat && (
         <ChatScreen

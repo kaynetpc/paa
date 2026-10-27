@@ -1,3 +1,52 @@
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+static LOG_FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+pub fn set_log_file(path: PathBuf) {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(mut slot) = LOG_FILE.lock() {
+        *slot = Some(path);
+    }
+}
+
+pub fn log_directory() -> Option<PathBuf> {
+    let slot = LOG_FILE.lock().ok()?;
+    Some(slot.as_ref()?.parent()?.to_path_buf())
+}
+
+pub fn recent_error_codes(limit: usize) -> Vec<String> {
+    let Some(path) = LOG_FILE.lock().ok().and_then(|slot| slot.clone()) else {
+        return Vec::new();
+    };
+    error_codes_in(&path, limit)
+}
+
+fn error_codes_in(path: &Path, limit: usize) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let mut codes = Vec::new();
+    for line in text.lines() {
+        let Some(code) = line.strip_prefix("error ") else {
+            continue;
+        };
+        let code = code.trim();
+        if crate::error::AppError::known_code(code) {
+            codes.push(code.to_string());
+        }
+    }
+    if limit == 0 || codes.len() <= limit {
+        codes
+    } else {
+        codes.split_off(codes.len() - limit)
+    }
+}
+
 /// Strips key-shaped tokens and authorization headers before a line is logged.
 pub fn redact(input: &str) -> String {
     let mut output = String::with_capacity(input.len());
@@ -16,7 +65,17 @@ pub fn redact(input: &str) -> String {
 }
 
 pub fn record(message: &str) {
-    eprintln!("{}", redact(message));
+    let line = redact(message);
+    eprintln!("{line}");
+    let Ok(slot) = LOG_FILE.lock() else {
+        return;
+    };
+    let Some(path) = slot.as_ref() else {
+        return;
+    };
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(file, "{line}");
+    }
 }
 
 fn secret_span(text: &str) -> Option<usize> {
@@ -80,7 +139,7 @@ fn starts_with_ignore_ascii(text: &str, prefix: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::redact;
+    use super::{recent_error_codes, record, redact, set_log_file};
 
     const FIXTURE: &str = "sk-test-fixture-key-9f3a";
 
@@ -91,5 +150,27 @@ mod tests {
         assert!(!clean.contains(FIXTURE));
         assert!(!clean.to_ascii_lowercase().contains("bearer sk-"));
         assert!(clean.contains("[redacted]"));
+    }
+
+    #[test]
+    fn a_failed_request_log_omits_the_key_and_authorization() {
+        let dir = std::env::temp_dir().join(format!("paa-log-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("paa.log");
+        set_log_file(path.clone());
+        record(&format!("provider rejected {FIXTURE}"));
+        record(&format!("Authorization: Bearer {FIXTURE}"));
+        record("error RATE_LIMIT");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains(FIXTURE));
+        assert!(!text.to_ascii_lowercase().contains("bearer sk-"));
+        assert!(text.contains("[redacted]"));
+        assert!(text.contains("error RATE_LIMIT"));
+        assert!(
+            recent_error_codes(50)
+                .iter()
+                .any(|code| code == "RATE_LIMIT")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

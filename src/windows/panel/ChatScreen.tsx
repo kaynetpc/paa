@@ -101,18 +101,20 @@ export function ChatScreen({ conversation, onBack, onTitle }: ChatScreenProps) {
     }
   }
 
-  async function send() {
-    const text = draft.trim();
-    if (!text || streaming || pending) {
+  async function sendText(text: string, clearDraft: boolean) {
+    const body = text.trim();
+    if (!body || streaming || pending) {
       return;
     }
     setPending(true);
     setError("");
     try {
-      const accepted = await chatSend(conversation.id, text);
+      const accepted = await chatSend(conversation.id, body);
       const stamp = new Date().toISOString();
-      setDraft("");
-      setMessages((current) => mergeTurn(current, conversation.id, text, accepted, stamp));
+      if (clearDraft) {
+        setDraft("");
+      }
+      setMessages((current) => mergeTurn(current, conversation.id, body, accepted, stamp));
       const next = await getConversation(conversation.id);
       onTitle(next.title);
     } catch (cause) {
@@ -127,6 +129,10 @@ export function ChatScreen({ conversation, onBack, onTitle }: ChatScreenProps) {
     } finally {
       setPending(false);
     }
+  }
+
+  function send() {
+    void sendText(draft, true);
   }
 
   async function stop() {
@@ -172,7 +178,20 @@ export function ChatScreen({ conversation, onBack, onTitle }: ChatScreenProps) {
         )}
         <div className="flex flex-col gap-3">
           {messages.map((message) => (
-            <MessageView key={message.id} message={message} />
+            <MessageView
+              key={message.id}
+              message={message}
+              onRetry={
+                message.status === "failed" && !streaming && !pending
+                  ? () => {
+                      const text = previousUserText(messages, message.id);
+                      if (text) {
+                        void sendText(text, false);
+                      }
+                    }
+                  : undefined
+              }
+            />
           ))}
         </div>
         <div ref={endRef} />
@@ -207,7 +226,7 @@ export function ChatScreen({ conversation, onBack, onTitle }: ChatScreenProps) {
   );
 }
 
-function MessageView({ message }: { message: ChatMessage }) {
+function MessageView({ message, onRetry }: { message: ChatMessage; onRetry?: () => void }) {
   const mine = message.role === "user";
   const failed = message.status === "failed" ? messageError(message.errorCode) : "";
   return (
@@ -229,9 +248,25 @@ function MessageView({ message }: { message: ChatMessage }) {
         )}
         {message.status === "cancelled" && <p className="mt-1 text-xs text-neutral-500">Stopped</p>}
         {failed && <p className="mt-1 text-sm text-red-700">{failed}</p>}
+        {onRetry && (
+          <button type="button" className={`${button.secondary} mt-2`} onClick={onRetry}>
+            Retry
+          </button>
+        )}
       </div>
     </article>
   );
+}
+
+function previousUserText(messages: ChatMessage[], assistantId: string): string | null {
+  const index = messages.findIndex((message) => message.id === assistantId);
+  for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+    const message = messages[cursor];
+    if (message?.role === "user" && message.content.trim()) {
+      return message.content;
+    }
+  }
+  return null;
 }
 
 function mergeTurn(

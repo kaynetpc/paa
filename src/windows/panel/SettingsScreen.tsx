@@ -1,0 +1,357 @@
+import { useEffect, useState } from "react";
+import { applyAppearance } from "../../lib/appearance";
+import { errorMessage } from "../../lib/error-message";
+import { diagnosticsInfo, storageInfo } from "../../lib/tauri/ops";
+import {
+  listProviderModels,
+  providerStatus,
+  removeProviderKey,
+  saveProviderKey,
+  setProviderModel,
+} from "../../lib/tauri/providers";
+import { settingsGet, settingsUpdate } from "../../lib/tauri/settings";
+import type { DiagnosticsInfo, StorageInfo } from "../../types/ops";
+import type { ModelInfo, ProviderStatus } from "../../types/provider";
+import type { Appearance, Settings } from "../../types/settings";
+import { button, field } from "./controls";
+
+type SettingsScreenProps = {
+  onBack: () => void;
+  onKeyRemoved: () => void;
+};
+
+type Loaded = {
+  settings: Settings;
+  provider: ProviderStatus;
+  storage: StorageInfo;
+  diagnostics: DiagnosticsInfo;
+};
+
+const APPEARANCES: { id: Appearance; label: string }[] = [
+  { id: "system", label: "System" },
+  { id: "light", label: "Light" },
+  { id: "dark", label: "Dark" },
+];
+
+export function SettingsScreen({ onBack, onKeyRemoved }: SettingsScreenProps) {
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([settingsGet(), providerStatus(), storageInfo(), diagnosticsInfo()])
+      .then(([settings, provider, storage, diagnostics]) => ({
+        settings,
+        provider,
+        storage,
+        diagnostics,
+      }))
+      .then((next) => {
+        if (!active) {
+          return;
+        }
+        applyAppearance(next.settings.appearance);
+        setLoaded(next);
+        setStatus("ready");
+        setError("");
+      })
+      .catch((cause: unknown) => {
+        if (!active) {
+          return;
+        }
+        setError(errorMessage(cause));
+        setStatus("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex items-center gap-3 border-b border-neutral-200 px-3 py-2">
+        <button type="button" className={button.quiet} onClick={onBack}>
+          Back
+        </button>
+        <h2 className="text-sm font-medium">Settings</h2>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto px-4 py-4">
+        {status === "loading" && <p className="text-sm text-neutral-500">Loading settings…</p>}
+        {status === "error" && (
+          <div className="flex flex-col items-start gap-3">
+            <p className="text-sm text-neutral-500">{error || "Settings are unavailable."}</p>
+            <button type="button" className={button.secondary} onClick={() => setAttempt((n) => n + 1)}>
+              Try again
+            </button>
+          </div>
+        )}
+        {status === "ready" && loaded && (
+          <div className="flex flex-col gap-6">
+            <ProviderSection
+              provider={loaded.provider}
+              onProvider={(provider) => setLoaded({ ...loaded, provider })}
+              onKeyRemoved={onKeyRemoved}
+            />
+            <AppearanceSection
+              appearance={loaded.settings.appearance}
+              onAppearance={(appearance) =>
+                setLoaded({ ...loaded, settings: { ...loaded.settings, appearance } })
+              }
+            />
+            <section className="flex flex-col gap-2">
+              <h3 className="text-sm font-medium">Shortcut</h3>
+              <p className="text-sm text-neutral-700">
+                <span className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-xs">
+                  {loaded.settings.shortcut}
+                </span>{" "}
+                opens the panel.
+              </p>
+            </section>
+            <StorageSection storage={loaded.storage} />
+            <DiagnosticsSection diagnostics={loaded.diagnostics} />
+            <section className="flex flex-col gap-1">
+              <h3 className="text-sm font-medium">About</h3>
+              <p className="text-sm text-neutral-700">PAA {loaded.diagnostics.version}</p>
+              <p className="text-sm text-neutral-500">A personal assistant on this computer.</p>
+            </section>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ProviderSection({
+  provider,
+  onProvider,
+  onKeyRemoved,
+}: {
+  provider: ProviderStatus;
+  onProvider: (provider: ProviderStatus) => void;
+  onKeyRemoved: () => void;
+}) {
+  const [key, setKey] = useState("");
+  const [models, setModels] = useState<ModelInfo[]>([]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!provider.hasKey) {
+      return;
+    }
+    let active = true;
+    listProviderModels()
+      .then((next) => {
+        if (!active) {
+          return;
+        }
+        setModels(next);
+      })
+      .catch((cause: unknown) => {
+        if (!active) {
+          return;
+        }
+        setError(errorMessage(cause));
+      });
+    return () => {
+      active = false;
+    };
+  }, [provider.hasKey]);
+
+  async function saveKey() {
+    const next = key.trim();
+    if (!next || busy) {
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const saved = await saveProviderKey(next);
+      setKey("");
+      onProvider(saved);
+      const listed = await listProviderModels();
+      setModels(listed);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function chooseModel(modelId: string) {
+    setBusy(true);
+    setError("");
+    try {
+      onProvider(await setProviderModel(modelId));
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeKey() {
+    setBusy(true);
+    setError("");
+    try {
+      await removeProviderKey();
+      onKeyRemoved();
+    } catch (cause) {
+      setError(errorMessage(cause));
+      setBusy(false);
+    }
+  }
+
+  const modelOptions =
+    provider.model && !models.some((model) => model.id === provider.model)
+      ? [{ id: provider.model }, ...models]
+      : models;
+
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="text-sm font-medium">Provider</h3>
+      {provider.hasKey && provider.hint ? (
+        <p className="text-sm text-neutral-700">Saved key ending in {provider.hint}</p>
+      ) : (
+        <p className="text-sm text-neutral-500">No key saved.</p>
+      )}
+      <form
+        className="flex flex-col gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void saveKey();
+        }}
+      >
+        <input
+          className={field}
+          type="password"
+          autoComplete="off"
+          value={key}
+          placeholder={provider.hasKey ? "Replace key" : "API key"}
+          onChange={(event) => setKey(event.target.value)}
+        />
+        <div className="flex gap-2">
+          <button type="submit" className={button.primary} disabled={busy || key.trim() === ""}>
+            {provider.hasKey ? "Replace key" : "Save key"}
+          </button>
+          {provider.hasKey && (
+            <button type="button" className={button.danger} disabled={busy} onClick={() => void removeKey()}>
+              Remove key
+            </button>
+          )}
+        </div>
+      </form>
+      {provider.hasKey && modelOptions.length > 0 && (
+        <label className="flex flex-col gap-1 text-sm">
+          Model
+          <select
+            className={field}
+            value={provider.model ?? ""}
+            disabled={busy}
+            onChange={(event) => void chooseModel(event.target.value)}
+          >
+            {modelOptions.map((model) => (
+              <option key={model.id} value={model.id}>
+                {model.id}
+              </option>
+            ))}
+          </select>
+          <span className="text-xs text-neutral-500">New conversations use this model.</span>
+        </label>
+      )}
+      {error && <p className="text-sm text-red-700">{error}</p>}
+    </section>
+  );
+}
+
+function AppearanceSection({
+  appearance,
+  onAppearance,
+}: {
+  appearance: Appearance;
+  onAppearance: (appearance: Appearance) => void;
+}) {
+  const [error, setError] = useState("");
+
+  async function choose(next: Appearance) {
+    setError("");
+    applyAppearance(next);
+    try {
+      const saved = await settingsUpdate({ appearance: next });
+      onAppearance(saved.appearance);
+    } catch (cause) {
+      applyAppearance(appearance);
+      setError(errorMessage(cause));
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="text-sm font-medium">Appearance</h3>
+      <div className="flex gap-2">
+        {APPEARANCES.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={appearance === item.id ? button.primary : button.secondary}
+            onClick={() => void choose(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {error && <p className="text-sm text-red-700">{error}</p>}
+    </section>
+  );
+}
+
+function StorageSection({ storage }: { storage: StorageInfo }) {
+  return (
+    <section className="flex flex-col gap-1">
+      <h3 className="text-sm font-medium">Storage</h3>
+      <p className="break-all text-sm text-neutral-700">{storage.path}</p>
+      <p className="text-sm text-neutral-500">
+        {formatBytes(storage.bytes)} · {storage.conversationCount}{" "}
+        {storage.conversationCount === 1 ? "conversation" : "conversations"}
+      </p>
+    </section>
+  );
+}
+
+function DiagnosticsSection({ diagnostics }: { diagnostics: DiagnosticsInfo }) {
+  return (
+    <section className="flex flex-col gap-1">
+      <h3 className="text-sm font-medium">Diagnostics</h3>
+      <p className="text-sm text-neutral-700">Version {diagnostics.version}</p>
+      <p className="text-sm text-neutral-700">Database migration {diagnostics.migrationVersion}</p>
+      {diagnostics.logDirectory ? (
+        <p className="break-all text-sm text-neutral-700">{diagnostics.logDirectory}</p>
+      ) : (
+        <p className="text-sm text-neutral-500">Log directory is not ready.</p>
+      )}
+      {diagnostics.recentErrors.length === 0 ? (
+        <p className="text-sm text-neutral-500">No recent errors.</p>
+      ) : (
+        <ul className="flex flex-col gap-1">
+          {diagnostics.recentErrors.map((code, index) => (
+            <li key={`${code}-${index}`} className="text-sm text-neutral-700">
+              {code}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}

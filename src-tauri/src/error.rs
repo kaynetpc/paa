@@ -32,6 +32,26 @@ pub enum AppError {
 }
 
 impl AppError {
+    pub fn known_code(code: &str) -> bool {
+        Self::from_code(code).is_some()
+    }
+
+    fn from_code(code: &str) -> Option<Self> {
+        Some(match code {
+            "INVALID_KEY" => Self::InvalidKey,
+            "PROVIDER_UNAVAILABLE" => Self::ProviderUnavailable,
+            "NETWORK" => Self::Network,
+            "RATE_LIMIT" => Self::RateLimit,
+            "INVALID_CONFIG" => Self::InvalidConfig,
+            "BUSY" => Self::Busy,
+            "DATABASE" => Self::Database,
+            "INTERRUPTED" => Self::Interrupted,
+            "CANCELLED" => Self::Cancelled,
+            "UNEXPECTED" => Self::Unexpected,
+            _ => return None,
+        })
+    }
+
     pub fn code(self) -> &'static str {
         match self {
             Self::InvalidKey => "INVALID_KEY",

@@ -124,6 +124,53 @@ impl Database {
     pub(crate) fn lock(&self) -> Result<std::sync::MutexGuard<'_, Connection>, AppError> {
         self.conn.lock().map_err(|_| AppError::Database)
     }
+
+    pub fn conversation_count(&self) -> Result<u64, AppError> {
+        let conn = self.lock()?;
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM conversations", [], |row| row.get(0))
+            .map_err(db_err)?;
+        Ok(u64::try_from(count.max(0)).unwrap_or(0))
+    }
+
+    pub fn migration_version(&self) -> Result<i64, AppError> {
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT COALESCE(MAX(version), 0) FROM schema_migrations",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(db_err)
+    }
+
+    pub fn storage_info(&self, path: &std::path::Path) -> Result<StorageInfo, AppError> {
+        Ok(StorageInfo {
+            path: path.display().to_string(),
+            bytes: database_bytes(path),
+            conversation_count: self.conversation_count()?,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageInfo {
+    pub path: String,
+    pub bytes: u64,
+    pub conversation_count: u64,
+}
+
+fn database_bytes(path: &std::path::Path) -> u64 {
+    let mut total = file_len(path);
+    if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
+        total += file_len(&path.with_file_name(format!("{name}-wal")));
+        total += file_len(&path.with_file_name(format!("{name}-shm")));
+    }
+    total
+}
+
+fn file_len(path: &std::path::Path) -> u64 {
+    std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0)
 }
 
 /// Opens the database on a background thread so the first bubble paint is not waiting on it.
@@ -135,6 +182,11 @@ pub fn start(app: AppHandle) {
 }
 
 fn open_and_publish(app: AppHandle) {
+    if let Ok(path) = sqlite_path(&app)
+        && let Some(root) = path.parent().and_then(|dir| dir.parent())
+    {
+        crate::security::set_log_file(root.join("logs").join("paa.log"));
+    }
     let opened: Result<(Database, Settings), AppError> = (|| {
         let path = sqlite_path(&app)?;
         let db = Database::open(&path)?;
@@ -156,7 +208,7 @@ fn open_and_publish(app: AppHandle) {
     }
 }
 
-fn sqlite_path(app: &AppHandle) -> Result<PathBuf, AppError> {
+pub(crate) fn sqlite_path(app: &AppHandle) -> Result<PathBuf, AppError> {
     let root = app.path().data_dir().map_err(|error| {
         crate::security::record(&format!("app data directory: {error}"));
         AppError::Database
@@ -238,5 +290,34 @@ mod tests {
             .unwrap();
         assert_eq!(journal.to_lowercase(), "wal");
         assert_eq!(foreign_keys, 1);
+    }
+
+    #[test]
+    fn storage_info_counts_conversations_and_hides_message_text() {
+        let temp = TempDb::open();
+        let conversation = temp
+            .db()
+            .insert_conversation(
+                Some("Chat"),
+                "gpt-4o-mini",
+                "2026-01-01T00:00:00.000Z",
+                "2026-01-01T00:00:00.000Z",
+            )
+            .unwrap();
+        temp.db()
+            .insert_message(
+                &conversation.id,
+                "user",
+                "secret-body-not-in-storage",
+                "complete",
+            )
+            .unwrap();
+        let info = temp.db().storage_info(&temp.path()).unwrap();
+        assert_eq!(info.conversation_count, 1);
+        assert!(info.bytes > 0);
+        assert_eq!(temp.db().migration_version().unwrap(), 1);
+        let json = serde_json::to_string(&info).unwrap();
+        assert!(!json.contains("secret-body-not-in-storage"));
+        assert!(json.contains("paa.sqlite"));
     }
 }
