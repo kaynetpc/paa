@@ -11,7 +11,10 @@ import {
 } from "../../lib/tauri/providers";
 import type { ModelInfo, ProviderChoice } from "../../types/provider";
 import { openExternal } from "../../lib/tauri/shell";
-import { button, field, hint as note } from "./controls";
+import { Banner } from "../../ui/Banner";
+import { Button } from "../../ui/Button";
+import { Field } from "../../ui/Field";
+import { field, hint as note } from "./controls";
 import { ConfirmAction } from "./ConfirmAction";
 
 type SetupScreenProps = {
@@ -167,22 +170,19 @@ export function SetupScreen({ providerId, hasKey, hint, onFinished }: SetupScree
         <p className="text-sm text-neutral-700">Saved. Key ending in {shownHint}</p>
       )}
       {!configured && (
-        <label className="flex flex-col gap-1 text-sm">
-          API key
-          <input
+        <>
+          <Field
+            label="API key"
             type="password"
             autoComplete="off"
             autoCorrect="off"
             spellCheck={false}
             value={key}
-            className={field}
+            hint="Checked with the provider, then stored in Windows. PAA never shows the full key again."
             onChange={(event) => setKey(event.target.value)}
           />
-          <span className={note}>
-            Checked with the provider, then stored in Windows. PAA never shows the full key again.
-          </span>
           {selectedId === "anthropic" && <ClaudeKeyNote />}
-        </label>
+        </>
       )}
       {models.length > 0 && (
         <label className="flex flex-col gap-1 text-sm">
@@ -201,27 +201,22 @@ export function SetupScreen({ providerId, hasKey, hint, onFinished }: SetupScree
           <span className={note}>New conversations use this provider and model.</span>
         </label>
       )}
-      {error && <p className="text-sm text-red-700">{error}</p>}
+      {error && <Banner tone="danger">{error}</Banner>}
       <div className="flex gap-3">
         {!configured && (
-          <button
-            type="button"
-            className={button.primary}
-            disabled={busy || key.trim().length === 0}
-            onClick={() => void testKey()}
-          >
+          <Button disabled={busy || key.trim().length === 0} onClick={() => void testKey()}>
             Save and test
-          </button>
+          </Button>
         )}
         {models.length > 0 && (
-          <button type="button" className={button.primary} disabled={busy || !selected} onClick={() => void finish()}>
+          <Button disabled={busy || !selected} onClick={() => void finish()}>
             Finish
-          </button>
+          </Button>
         )}
         {configured && !confirmRemove && (
-          <button type="button" className={button.danger} disabled={busy} onClick={() => setConfirmRemove(true)}>
+          <Button variant="danger" disabled={busy} onClick={() => setConfirmRemove(true)}>
             Remove key
-          </button>
+          </Button>
         )}
       </div>
       {confirmRemove && (
@@ -249,13 +244,9 @@ export function ClaudeKeyNote() {
         Claude API keys are separate from a Claude.ai subscription. You need API credit in the
         Console.
       </span>
-      <button
-        type="button"
-        className={button.quiet}
-        onClick={() => void openExternal("https://platform.claude.com/settings/keys")}
-      >
+      <Button variant="quiet" onClick={() => void openExternal("https://platform.claude.com/settings/keys")}>
         Get a key
-      </button>
+      </Button>
     </span>
   );
 }

@@ -5,11 +5,11 @@ export const paaTheme = {
     surfaceSecondary: "#F1F3F5",
     text: "#212529",
     textSecondary: "#495057",
-    border: "#DEE2E6",
+    border: "#7A828A",
 
-    primary: "#343A40",
-    primaryHover: "#212529",
-    primaryPressed: "#495057",
+    primary: "#2E68F5",
+    primaryHover: "#2456D6",
+    primaryPressed: "#1E4CC4",
     primaryText: "#FFFFFF",
 
     focusRing: "#0D6EFD",
@@ -24,12 +24,12 @@ export const paaTheme = {
     surfaceSecondary: "#2B2F33",
     text: "#F8F9FA",
     textSecondary: "#ADB5BD",
-    border: "#3A3F44",
+    border: "#6C757D",
 
-    primary: "#E9ECEF",
-    primaryHover: "#FFFFFF",
-    primaryPressed: "#CED4DA",
-    primaryText: "#212529",
+    primary: "#6C9BFF",
+    primaryHover: "#8CB0FF",
+    primaryPressed: "#5688F0",
+    primaryText: "#0B1020",
 
     focusRing: "#86B7FE",
     success: "#75B798",

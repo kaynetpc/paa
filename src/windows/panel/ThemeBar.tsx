@@ -7,7 +7,8 @@ import {
   type PaaPalette,
   type StoredTheme,
 } from "../../theme";
-import { button, hint } from "./controls";
+import { Button } from "../../ui/Button";
+import { hint } from "./controls";
 
 const MODES: { id: Appearance; label: string }[] = [
   { id: "system", label: "System" },
@@ -41,19 +42,18 @@ export function ThemeBar({ appearance, colors, onAppearance, onColors }: ThemeBa
       <div className="flex items-center justify-between gap-2">
         <div className="flex gap-1">
           {MODES.map((item) => (
-            <button
+            <Button
               key={item.id}
-              type="button"
-              className={appearance === item.id ? button.primary : button.secondary}
+              variant={appearance === item.id ? "primary" : "secondary"}
               onClick={() => onAppearance(item.id)}
             >
               {item.label}
-            </button>
+            </Button>
           ))}
         </div>
-        <button type="button" className={button.quiet} onClick={() => setOpen((current) => !current)}>
+        <Button variant="quiet" onClick={() => setOpen((current) => !current)}>
           {open ? "Close" : "Colors"}
-        </button>
+        </Button>
       </div>
       {open && (
         <div className="flex flex-col gap-2">
@@ -73,13 +73,9 @@ export function ThemeBar({ appearance, colors, onAppearance, onColors }: ThemeBa
               </label>
             );
           })}
-          <button
-            type="button"
-            className={`${button.secondary} self-start`}
-            onClick={() => onColors({ id: "paa" })}
-          >
+          <Button variant="secondary" className="self-start" onClick={() => onColors({ id: "paa" })}>
             Reset colors
-          </button>
+          </Button>
         </div>
       )}
     </div>

@@ -17,8 +17,29 @@ body {
 }
 
 .paa-shell {
-  background: var(--paa-background);
-  color: var(--paa-text);
+  background: var(--paa-bg-app, var(--paa-background));
+  color: var(--paa-text-primary, var(--paa-text));
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.paa-shell h2,
+.paa-shell h2.text-sm {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.paa-shell h3,
+.paa-shell h3.text-sm {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.paa-shell .text-sm {
+  line-height: 22px;
 }
 
 .paa-shell .text-neutral-900,
@@ -220,4 +241,306 @@ body {
 
 .paa-md .hljs-comment {
   color: var(--paa-text-secondary);
+}
+
+.paa-md code,
+.paa-code pre {
+  font-family: "Cascadia Mono", Consolas, ui-monospace, monospace;
+}
+
+.paa-meta {
+  color: var(--paa-text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.paa-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.paa-btn,
+.paa-icon-btn,
+.paa-field,
+.paa-switch,
+.paa-chip,
+.paa-popover {
+  transition:
+    background-color 140ms ease-out,
+    border-color 140ms ease-out,
+    color 140ms ease-out,
+    opacity 140ms ease-out;
+}
+
+.paa-btn,
+.paa-icon-btn {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.paa-btn {
+  padding: 6px 12px;
+}
+
+.paa-icon-btn {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 6px;
+}
+
+.paa-btn:focus-visible,
+.paa-icon-btn:focus-visible,
+.paa-field:focus-visible,
+.paa-switch:focus-visible,
+.paa-segment button:focus-visible,
+.paa-option:focus-visible,
+.paa-row:focus-visible {
+  outline: 2px solid var(--paa-focus-ring);
+  outline-offset: 2px;
+}
+
+.paa-btn:disabled,
+.paa-icon-btn:disabled,
+.paa-field:disabled {
+  color: var(--paa-text-disabled);
+  opacity: 1;
+}
+
+.paa-btn-primary {
+  background: var(--paa-accent);
+  color: var(--paa-on-accent);
+}
+
+.paa-btn-primary:hover:not(:disabled) {
+  background: var(--paa-accent-hover);
+}
+
+.paa-btn-primary:active:not(:disabled) {
+  background: var(--paa-accent-pressed);
+}
+
+.paa-btn-primary:disabled {
+  background: var(--paa-bg-raised);
+  color: var(--paa-text-disabled);
+}
+
+.paa-btn-secondary,
+.paa-btn-danger,
+.paa-icon-btn {
+  background: transparent;
+  color: var(--paa-text-primary);
+}
+
+.paa-btn-quiet {
+  background: transparent;
+  color: var(--paa-text-secondary);
+}
+
+.paa-btn-secondary {
+  border-color: var(--paa-border-default);
+  background: var(--paa-bg-surface);
+}
+
+.paa-btn-secondary:hover:not(:disabled),
+.paa-btn-quiet:hover:not(:disabled),
+.paa-icon-btn:hover:not(:disabled),
+.paa-row:hover {
+  background: var(--paa-bg-raised);
+}
+
+.paa-btn-danger,
+.paa-icon-btn-danger {
+  color: var(--paa-danger);
+}
+
+.paa-btn-danger:hover:not(:disabled),
+.paa-icon-btn-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--paa-danger) 14%, transparent);
+}
+
+.paa-field {
+  width: 100%;
+  border: 1px solid var(--paa-border-default);
+  border-radius: 6px;
+  background: var(--paa-bg-surface);
+  color: var(--paa-text-primary);
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.paa-field-invalid {
+  border-color: var(--paa-danger);
+}
+
+.paa-banner {
+  display: flex;
+  gap: 8px;
+  border: 1px solid var(--paa-border-default);
+  border-radius: 8px;
+  background: var(--paa-bg-raised);
+  padding: 8px 12px;
+  color: var(--paa-text-primary);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.paa-banner-danger {
+  border-color: var(--paa-danger);
+  color: var(--paa-danger);
+}
+
+.paa-banner-success {
+  color: var(--paa-success);
+}
+
+.paa-banner-warning {
+  color: var(--paa-warning);
+}
+
+.paa-banner-info {
+  color: var(--paa-info);
+}
+
+.paa-popover {
+  border: 1px solid var(--paa-border-default);
+  border-radius: 12px;
+  background: var(--paa-bg-surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+}
+
+.paa-option[aria-selected="true"],
+.paa-row[aria-current="true"] {
+  background: var(--paa-bg-selected);
+}
+
+.paa-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--paa-border-default);
+  border-radius: 999px;
+  background: var(--paa-bg-raised);
+  padding: 2px 8px;
+  color: var(--paa-text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.paa-card {
+  border: 1px solid var(--paa-border-subtle);
+  border-radius: 8px;
+  background: var(--paa-bg-surface);
+  padding: 12px;
+}
+
+.paa-switch {
+  width: 40px;
+  height: 24px;
+  border: 1px solid var(--paa-border-default);
+  border-radius: 999px;
+  background: var(--paa-bg-raised);
+}
+
+.paa-switch[aria-checked="true"] {
+  border-color: var(--paa-accent);
+  background: var(--paa-accent);
+}
+
+.paa-skeleton {
+  border-radius: 6px;
+  background: var(--paa-bg-raised);
+  animation: paa-pulse 1.2s ease-in-out infinite;
+}
+
+.paa-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: paa-spin 700ms linear infinite;
+}
+
+.paa-tooltip {
+  position: absolute;
+  z-index: 20;
+  border-radius: 6px;
+  background: var(--paa-text-primary);
+  color: var(--paa-bg-app);
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.paa-toast {
+  border: 1px solid var(--paa-border-default);
+  border-radius: 8px;
+  background: var(--paa-bg-surface);
+  padding: 8px 12px;
+  color: var(--paa-text-primary);
+}
+
+@keyframes paa-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes paa-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paa-shell *,
+  .paa-shell *::before,
+  .paa-shell *::after {
+    animation: none !important;
+    transition: opacity 1ms linear !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .paa-btn,
+  .paa-icon-btn,
+  .paa-field,
+  .paa-banner,
+  .paa-switch,
+  .paa-popover,
+  .paa-card {
+    border: 1px solid ButtonText;
+  }
+
+  .paa-btn-primary {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .paa-btn:focus-visible,
+  .paa-icon-btn:focus-visible,
+  .paa-field:focus-visible,
+  .paa-switch:focus-visible,
+  .paa-option:focus-visible,
+  .paa-row:focus-visible {
+    outline: 2px solid Highlight;
+  }
 }

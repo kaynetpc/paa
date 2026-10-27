@@ -19,8 +19,12 @@ import {
   setProfileDocument,
 } from "../../lib/tauri/profile";
 import type { ProfileNote } from "../../types/profile";
+import { Banner } from "../../ui/Banner";
+import { Button } from "../../ui/Button";
+import { Field } from "../../ui/Field";
+import { IconButton } from "../../ui/IconButton";
 import { IconBack } from "../icons";
-import { button, field, hint } from "./controls";
+import { button, hint } from "./controls";
 
 const DOCUMENTS = [
   { kind: "resume", label: "Resume" },
@@ -226,9 +230,9 @@ export function ProfileScreen({ onBack }: ProfileScreenProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-2 border-b border-neutral-200 px-3 py-2">
-        <button type="button" className={button.quiet} aria-label="Back" title="Back" onClick={onBack}>
+        <IconButton label="Back" onClick={onBack}>
           <IconBack />
-        </button>
+        </IconButton>
         <h2 className="text-sm font-medium">PAA profile</h2>
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
@@ -242,78 +246,65 @@ export function ProfileScreen({ onBack }: ProfileScreenProps) {
               is on in Settings. Each chat can turn it off. In a chat, say “update my PAA profile”
               and press Apply before anything is saved.
             </p>
-            <label className="flex flex-col gap-1 text-sm">
-              Profile URL
-              <input
-                className={inputClass(Boolean(fieldErrors.url))}
-                value={profileUrl}
-                placeholder="https://"
-                aria-invalid={Boolean(fieldErrors.url)}
-                onChange={(event) => {
-                  setProfileUrl(event.target.value);
-                  clearFeedback(["url"]);
-                }}
-              />
-              <FieldError message={fieldErrors.url} />
-            </label>
-            <button
-              type="button"
-              className={`${button.secondary} self-start`}
+            <Field
+              label="Profile URL"
+              value={profileUrl}
+              placeholder="https://"
+              error={fieldErrors.url}
+              onChange={(event) => {
+                setProfileUrl(event.target.value);
+                clearFeedback(["url"]);
+              }}
+            />
+            <Button
+              variant="secondary"
+              className="self-start"
+              busy={busy === "url"}
               disabled={busy !== ""}
               onClick={() => void extractUrl()}
             >
               {busy === "url" ? "Reading page…" : "Extract from URL"}
-            </button>
-            <label className="flex flex-col gap-1 text-sm">
-              Name
-              <input
-                className={inputClass(Boolean(fieldErrors.name))}
-                value={displayName}
-                aria-invalid={Boolean(fieldErrors.name)}
-                onChange={(event) => {
-                  setDisplayName(event.target.value);
-                  clearFeedback(["name"]);
-                }}
-              />
-              <FieldError message={fieldErrors.name} />
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
-              Email
-              <input
-                className={inputClass(Boolean(fieldErrors.email))}
-                type="email"
-                autoComplete="email"
-                value={email}
-                placeholder="name@example.com"
-                aria-invalid={Boolean(fieldErrors.email)}
-                onChange={(event) => {
-                  setEmail(event.target.value);
-                  clearFeedback(["email"]);
-                }}
-              />
-              <FieldError message={fieldErrors.email} />
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
-              About
-              <textarea
-                className={`${inputClass(Boolean(fieldErrors.about))} min-h-20`}
-                value={about}
-                aria-invalid={Boolean(fieldErrors.about)}
-                onChange={(event) => {
-                  setAbout(event.target.value);
-                  clearFeedback(["about"]);
-                }}
-              />
-              <FieldError message={fieldErrors.about} />
-            </label>
-            <button
-              type="button"
-              className={`${button.primary} self-start`}
+            </Button>
+            <Field
+              label="Name"
+              value={displayName}
+              error={fieldErrors.name}
+              onChange={(event) => {
+                setDisplayName(event.target.value);
+                clearFeedback(["name"]);
+              }}
+            />
+            <Field
+              label="Email"
+              type="email"
+              autoComplete="email"
+              value={email}
+              placeholder="name@example.com"
+              error={fieldErrors.email}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                clearFeedback(["email"]);
+              }}
+            />
+            <Field
+              label="About"
+              multiline
+              className="min-h-20"
+              value={about}
+              error={fieldErrors.about}
+              onChange={(event) => {
+                setAbout(event.target.value);
+                clearFeedback(["about"]);
+              }}
+            />
+            <Button
+              className="self-start"
+              busy={busy === "profile"}
               disabled={busy !== ""}
               onClick={() => void saveIdentity()}
             >
               {busy === "profile" ? "Saving…" : "Save profile"}
-            </button>
+            </Button>
             {DOCUMENTS.map((document) => {
               const draft = documents[document.kind] ?? { title: "", body: "" };
               const titleError = fieldErrors[`${document.kind}-title`];
@@ -321,11 +312,12 @@ export function ProfileScreen({ onBack }: ProfileScreenProps) {
               return (
                 <section key={document.kind} className="flex flex-col gap-2">
                   <h3 className="text-sm font-medium">{document.label}</h3>
-                  <input
-                    className={inputClass(Boolean(titleError))}
+                  <Field
+                    label={`${document.label} title`}
+                    hideLabel
                     value={draft.title}
                     placeholder="Title"
-                    aria-invalid={Boolean(titleError)}
+                    error={titleError}
                     onChange={(event) => {
                       setDocuments((current) => ({
                         ...current,
@@ -334,12 +326,14 @@ export function ProfileScreen({ onBack }: ProfileScreenProps) {
                       clearFeedback([`${document.kind}-title`]);
                     }}
                   />
-                  <FieldError message={titleError} />
-                  <textarea
-                    className={`${inputClass(Boolean(bodyError))} min-h-24`}
+                  <Field
+                    label={`${document.label} text`}
+                    hideLabel
+                    multiline
+                    className="min-h-24"
                     value={draft.body}
                     placeholder={`Paste your ${document.label.toLowerCase()} text`}
-                    aria-invalid={Boolean(bodyError)}
+                    error={bodyError}
                     onChange={(event) => {
                       setDocuments((current) => ({
                         ...current,
@@ -348,7 +342,6 @@ export function ProfileScreen({ onBack }: ProfileScreenProps) {
                       clearFeedback([`${document.kind}-body`]);
                     }}
                   />
-                  <FieldError message={bodyError} />
                   <div className="flex flex-wrap gap-2">
                     {document.kind === "cv" && (
                       <label className={busy !== "" ? `${button.secondary} opacity-40` : button.secondary}>
@@ -368,22 +361,22 @@ export function ProfileScreen({ onBack }: ProfileScreenProps) {
                         />
                       </label>
                     )}
-                    <button
-                      type="button"
-                      className={button.secondary}
+                    <Button
+                      variant="secondary"
+                      busy={busy === document.kind}
                       disabled={busy !== ""}
                       onClick={() => void saveDocument(document.kind, document.label)}
                     >
                       {busy === document.kind ? "Saving…" : `Save ${document.label}`}
-                    </button>
-                    <button
-                      type="button"
-                      className={button.quiet}
+                    </Button>
+                    <Button
+                      variant="quiet"
+                      busy={busy === `${document.kind}-remove`}
                       disabled={busy !== ""}
                       onClick={() => void removeDocument(document.kind, document.label)}
                     >
                       {busy === `${document.kind}-remove` ? "Removing…" : "Remove"}
-                    </button>
+                    </Button>
                   </div>
                 </section>
               );
@@ -391,36 +384,35 @@ export function ProfileScreen({ onBack }: ProfileScreenProps) {
             <section className="flex flex-col gap-2">
               <h3 className="text-sm font-medium">Saved ideas</h3>
               <p className={hint}>Ideas from your chats. Chats that use the profile can see a short list.</p>
-              <textarea
-                className={`${inputClass(Boolean(fieldErrors.idea))} min-h-16`}
+              <Field
+                label="Idea"
+                hideLabel
+                multiline
+                className="min-h-16"
                 value={idea}
                 placeholder="Add an idea"
-                aria-invalid={Boolean(fieldErrors.idea)}
+                error={fieldErrors.idea}
                 onChange={(event) => {
                   setIdea(event.target.value);
                   clearFeedback(["idea"]);
                 }}
               />
-              <FieldError message={fieldErrors.idea} />
-              <button
-                type="button"
-                className={`${button.secondary} self-start`}
+              <Button
+                variant="secondary"
+                className="self-start"
+                busy={busy === "idea"}
                 disabled={busy !== ""}
                 onClick={() => void addIdea()}
               >
                 {busy === "idea" ? "Saving…" : "Add idea"}
-              </button>
+              </Button>
               <ul className="flex flex-col gap-2">
                 {notes.map((note) => (
                   <li key={note.id} className="rounded-lg bg-neutral-50 px-3 py-2">
                     <p className="whitespace-pre-wrap text-sm">{note.body}</p>
-                    <button
-                      type="button"
-                      className={`${button.quiet} mt-1`}
-                      onClick={() => void removeNote(note.id)}
-                    >
+                    <Button variant="quiet" className="mt-1" onClick={() => void removeNote(note.id)}>
                       Delete
-                    </button>
+                    </Button>
                   </li>
                 ))}
               </ul>
@@ -437,28 +429,9 @@ function FormStatus({ notice, error }: { notice: string; error: string }) {
     return null;
   }
   if (error) {
-    return (
-      <p role="alert" className="rounded-md border border-danger bg-neutral-50 px-3 py-2 text-sm text-red-700">
-        {error}
-      </p>
-    );
+    return <Banner tone="danger">{error}</Banner>;
   }
-  return (
-    <p role="status" className="rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-success">
-      {notice}
-    </p>
-  );
-}
-
-function FieldError({ message }: { message?: string }) {
-  if (!message) {
-    return null;
-  }
-  return <span className="text-xs text-red-700">{message}</span>;
-}
-
-function inputClass(invalid: boolean): string {
-  return invalid ? `${field} border-danger` : field;
+  return <Banner tone="success">{notice}</Banner>;
 }
 
 function without(errors: FieldErrors, keys: string[]): FieldErrors {

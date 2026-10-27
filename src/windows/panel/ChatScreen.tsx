@@ -20,8 +20,12 @@ import { listProviderModels, providerCatalog, providerLabel, providerStatus } fr
 import type { Conversation, ModelChange } from "../../types/conversation";
 import type { ModelInfo, ProviderChoice } from "../../types/provider";
 import type { ChatMessage } from "../../types/message";
+import { Banner } from "../../ui/Banner";
+import { Button } from "../../ui/Button";
+import { Field } from "../../ui/Field";
+import { IconButton } from "../../ui/IconButton";
 import { IconBack, IconPencil, IconSend, IconStop } from "../icons";
-import { button, field, hint } from "./controls";
+import { field, hint } from "./controls";
 import { MarkdownView } from "./MarkdownView";
 
 type ProfileProposalCard = {
@@ -379,9 +383,9 @@ export function ChatScreen({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="border-b border-neutral-200 px-3 py-2">
         <div className="flex items-center gap-1">
-          <button type="button" className={button.quiet} aria-label="Back" title="Back" onClick={onBack}>
+          <IconButton label="Back" onClick={onBack}>
             <IconBack />
-          </button>
+          </IconButton>
           {editingTitle ? (
             <form
               className="min-w-0 flex-1"
@@ -403,15 +407,9 @@ export function ChatScreen({
             </form>
           ) : (
             <div className="flex min-w-0 flex-1 items-center gap-1">
-              <button
-                type="button"
-                className={button.quiet}
-                aria-label="Rename chat"
-                title="Rename chat"
-                onClick={beginTitleEdit}
-              >
+              <IconButton label="Rename chat" onClick={beginTitleEdit}>
                 <IconPencil />
-              </button>
+              </IconButton>
               <h2 className="truncate text-sm font-medium">{conversation.title}</h2>
             </div>
           )}
@@ -466,9 +464,9 @@ export function ChatScreen({
           <p className="text-sm text-neutral-500">Send a message to start.</p>
         )}
         {status === "ready" && cursor && (
-          <button type="button" className={`${button.quiet} mb-3`} onClick={() => void earlier()}>
+          <Button variant="quiet" className="mb-3" onClick={() => void earlier()}>
             Earlier
-          </button>
+          </Button>
         )}
         <div className="flex flex-col gap-3">
           {threadItems(messages, changes).map((item) =>
@@ -504,7 +502,11 @@ export function ChatScreen({
         </div>
         <div ref={endRef} />
       </div>
-      {error && <p className="px-4 text-sm text-red-700">{error}</p>}
+      {error && (
+        <div className="px-4">
+          <Banner tone="danger">{error}</Banner>
+        </div>
+      )}
       {proposal && (
         <div className="mx-4 mb-2 rounded-lg border border-neutral-200 px-3 py-2">
           <p className="text-sm font-medium">Update PAA profile?</p>
@@ -515,12 +517,10 @@ export function ChatScreen({
             <p className="mt-1 whitespace-pre-wrap text-sm">CV: {proposal.cv.slice(0, 180)}</p>
           )}
           <div className="mt-2 flex gap-2">
-            <button type="button" className={button.primary} onClick={() => void applyProposal()}>
-              Apply
-            </button>
-            <button type="button" className={button.quiet} onClick={() => setProposal(null)}>
+            <Button onClick={() => void applyProposal()}>Apply</Button>
+            <Button variant="quiet" onClick={() => setProposal(null)}>
               Not now
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -532,8 +532,12 @@ export function ChatScreen({
           void send();
         }}
       >
-        <textarea
-          className={`${field} min-h-16 flex-1 resize-none`}
+        <Field
+          label="Message"
+          hideLabel
+          multiline
+          shellClassName="min-w-0 flex-1"
+          className="min-h-16 resize-none"
           value={draft}
           placeholder="Message"
           disabled={streaming || pending}
@@ -541,15 +545,15 @@ export function ChatScreen({
           onKeyDown={onKeyDown}
         />
         {streaming ? (
-          <button type="button" className={button.secondary} onClick={() => void stop()}>
+          <Button variant="secondary" onClick={() => void stop()}>
             <IconStop />
             Stop
-          </button>
+          </Button>
         ) : (
-          <button type="submit" className={button.primary} disabled={pending || draft.trim() === ""}>
+          <Button type="submit" disabled={pending || draft.trim() === ""}>
             <IconSend />
             Send
-          </button>
+          </Button>
         )}
       </form>
       <p className={`${hint} px-4 pb-3`}>
@@ -597,15 +601,15 @@ function MessageView({
         {message.status === "cancelled" && <p className="mt-1 text-xs text-neutral-500">Stopped</p>}
         {failed && <p className="mt-1 text-sm text-red-700">{failed}</p>}
         {onRetry && (
-          <button type="button" className={`${button.secondary} mt-2`} onClick={onRetry}>
+          <Button variant="secondary" className="mt-2" onClick={onRetry}>
             Retry
-          </button>
+          </Button>
         )}
       </div>
       {onSave && (
-        <button type="button" className={button.quiet} disabled={saved} onClick={onSave}>
+        <Button variant="quiet" disabled={saved} onClick={onSave}>
           {saved ? "Saved to profile" : "Save idea"}
-        </button>
+        </Button>
       )}
     </article>
   );

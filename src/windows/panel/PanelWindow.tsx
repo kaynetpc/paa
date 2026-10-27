@@ -13,9 +13,10 @@ import { hidePanel, quitApp } from "../../lib/tauri/shell";
 import { defaultStoredTheme, parseStoredTheme, type StoredTheme } from "../../theme";
 import type { Conversation } from "../../types/conversation";
 import type { Appearance } from "../../types/settings";
+import { Button } from "../../ui/Button";
+import { IconButton } from "../../ui/IconButton";
 import { IconProfile, IconSettings, IconTrash, Mark } from "../icons";
 import { ChatScreen } from "./ChatScreen";
-import { button } from "./controls";
 import { ConfirmAction } from "./ConfirmAction";
 import { SettingsScreen } from "./SettingsScreen";
 import { ProfileScreen } from "./ProfileScreen";
@@ -119,36 +120,27 @@ export function PanelWindow() {
         </div>
         <div className="flex items-center gap-1">
           {view === "home" && (
-            <button
-              type="button"
-              className={button.quiet}
-              aria-label="Profile"
-              title="Profile"
+            <IconButton
+              label="Profile"
               onClick={() => {
                 setProfileReturn("home");
                 setView("profile");
               }}
             >
               <IconProfile />
-            </button>
+            </IconButton>
           )}
           {view === "home" && (
-            <button
-              type="button"
-              className={button.quiet}
-              aria-label="Settings"
-              title="Settings"
-              onClick={() => setView("settings")}
-            >
+            <IconButton label="Settings" onClick={() => setView("settings")}>
               <IconSettings />
-            </button>
+            </IconButton>
           )}
-          <button type="button" className={button.quiet} onClick={() => void hidePanel()}>
+          <Button variant="quiet" onClick={() => void hidePanel()}>
             Hide
-          </button>
-          <button type="button" className={button.quiet} onClick={() => void quitApp()}>
+          </Button>
+          <Button variant="quiet" onClick={() => void quitApp()}>
             Quit
-          </button>
+          </Button>
         </div>
       </header>
       {view === "loading" && <p className="px-4 py-4 text-sm text-neutral-500">Loading…</p>}
@@ -310,9 +302,7 @@ function ConversationList({
             </p>
           )}
         </div>
-        <button type="button" className={button.primary} onClick={() => void create()}>
-          New
-        </button>
+        <Button onClick={() => void create()}>New</Button>
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-3 py-3">
         {status === "loading" && <p className="text-sm text-neutral-500">Loading conversations…</p>}
@@ -361,15 +351,13 @@ function ConversationList({
                         {item.model ? ` · ${providerLabel(item.providerId)} · ${item.model}` : ""}
                       </span>
                     </button>
-                    <button
-                      type="button"
-                      className={button.danger}
-                      aria-label={`Delete ${item.title}`}
-                      title="Delete"
+                    <IconButton
+                      label={`Delete ${item.title}`}
+                      variant="danger"
                       onClick={() => setPendingDelete(item.id)}
                     >
                       <IconTrash />
-                    </button>
+                    </IconButton>
                   </div>
                 )}
               </li>
@@ -377,9 +365,9 @@ function ConversationList({
           </ul>
         )}
         {status === "ready" && cursor && (
-          <button type="button" className={`${button.quiet} mt-2`} onClick={() => void more()}>
+          <Button variant="quiet" className="mt-2" onClick={() => void more()}>
             More
-          </button>
+          </Button>
         )}
       </div>
     </div>

@@ -15,8 +15,12 @@ import { settingsGet, settingsUpdate } from "../../lib/tauri/settings";
 import type { DiagnosticsInfo, StorageInfo } from "../../types/ops";
 import type { ModelInfo, ProviderChoice, ProviderStatus } from "../../types/provider";
 import type { Appearance, Settings } from "../../types/settings";
+import { Banner } from "../../ui/Banner";
+import { Button } from "../../ui/Button";
+import { Field } from "../../ui/Field";
+import { IconButton } from "../../ui/IconButton";
 import { IconBack } from "../icons";
-import { button, field, hint } from "./controls";
+import { field, hint } from "./controls";
 import { ConfirmAction } from "./ConfirmAction";
 import { ClaudeKeyNote } from "./SetupScreen";
 
@@ -94,9 +98,9 @@ export function SettingsScreen({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-3 border-b border-neutral-200 px-3 py-2">
-        <button type="button" className={button.quiet} aria-label="Back" title="Back" onClick={onBack}>
+        <IconButton label="Back" onClick={onBack}>
           <IconBack />
-        </button>
+        </IconButton>
         <h2 className="text-sm font-medium">Settings</h2>
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-4 py-4">
@@ -104,9 +108,9 @@ export function SettingsScreen({
         {status === "error" && (
           <div className="flex flex-col items-start gap-3">
             <p className="text-sm text-neutral-500">{error || "Settings are unavailable."}</p>
-            <button type="button" className={button.secondary} onClick={() => setAttempt((n) => n + 1)}>
+            <Button variant="secondary" onClick={() => setAttempt((n) => n + 1)}>
               Try again
-            </button>
+            </Button>
           </div>
         )}
         {status === "ready" && loaded && (
@@ -192,9 +196,9 @@ function ProfileSettings({
     <section className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">Profile</h3>
       <p className={hint}>Name, email, resume, CV, and saved ideas stay on this computer.</p>
-      <button type="button" className={`${button.secondary} self-start`} onClick={onOpen}>
+      <Button variant="secondary" className="self-start" onClick={onOpen}>
         Open profile
-      </button>
+      </Button>
       <label className="flex items-center gap-2 text-sm">
         <input
           type="checkbox"
@@ -206,16 +210,8 @@ function ProfileSettings({
         Use PAA profile for new chats
       </label>
       <p className={hint}>New chats start with this on. You can still turn it off inside a chat.</p>
-      {notice && (
-        <p role="status" className="text-sm text-success">
-          {notice}
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="text-sm text-red-700">
-          {error}
-        </p>
-      )}
+      {notice && <Banner tone="success">{notice}</Banner>}
+      {error && <Banner tone="danger">{error}</Banner>}
     </section>
   );
 }
@@ -423,29 +419,27 @@ function ProviderSection({
           requestSave();
         }}
       >
-        <input
-          className={field}
+        <Field
+          label="API key"
+          hideLabel
           type="password"
           autoComplete="off"
           value={key}
           placeholder={provider.hasKey ? "Replace key" : "API key"}
+          hint="Checked with the provider, then stored in Windows. PAA never shows the full key again."
           onChange={(event) => {
             setConfirmReplace(false);
             setKey(event.target.value);
           }}
         />
-        <p className={hint}>
-          Checked with the provider, then stored in Windows. PAA never shows the full key again.
-        </p>
         {!confirmReplace && !confirmRemove && (
           <div className="flex gap-2">
-            <button type="submit" className={button.primary} disabled={busy || key.trim() === ""}>
+            <Button type="submit" disabled={busy || key.trim() === ""}>
               {provider.hasKey ? "Replace key" : "Save key"}
-            </button>
+            </Button>
             {provider.hasKey && (
-              <button
-                type="button"
-                className={button.danger}
+              <Button
+                variant="danger"
                 disabled={busy}
                 onClick={() => {
                   setConfirmReplace(false);
@@ -453,7 +447,7 @@ function ProviderSection({
                 }}
               >
                 Remove key
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -503,7 +497,7 @@ function ProviderSection({
           <span className={hint}>New conversations use {name} with this model.</span>
         </label>
       )}
-      {error && <p className="text-sm text-red-700">{error}</p>}
+      {error && <Banner tone="danger">{error}</Banner>}
     </section>
   );
 }
@@ -521,14 +515,13 @@ function AppearanceSection({
       <p className={hint}>Light, dark, or match this computer. Change colors from the home page.</p>
       <div className="flex gap-2">
         {APPEARANCES.map((item) => (
-          <button
+          <Button
             key={item.id}
-            type="button"
-            className={appearance === item.id ? button.primary : button.secondary}
+            variant={appearance === item.id ? "primary" : "secondary"}
             onClick={() => onAppearance(item.id)}
           >
             {item.label}
-          </button>
+          </Button>
         ))}
       </div>
     </section>
