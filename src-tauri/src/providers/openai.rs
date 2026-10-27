@@ -339,7 +339,10 @@ fn parse_models(provider: &str, body: &str) -> Result<Vec<ModelInfo>, AppError> 
         .data
         .into_iter()
         .filter(|row| !row.id.is_empty())
-        .map(|row| ModelInfo { id: row.id })
+        .map(|row| ModelInfo {
+            id: row.id,
+            display_name: None,
+        })
         .collect();
     models.sort_by(|left, right| left.id.cmp(&right.id));
     models.dedup();

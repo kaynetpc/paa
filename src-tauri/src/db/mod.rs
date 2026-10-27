@@ -222,6 +222,21 @@ pub(crate) fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
+/// A timestamp strictly after `stamp`. Used so a reply cannot share the user's clock value.
+pub(crate) fn after(stamp: &str) -> String {
+    let fresh = now();
+    let Ok(parsed) = chrono::DateTime::parse_from_rfc3339(stamp) else {
+        return fresh;
+    };
+    let bumped = (parsed + chrono::Duration::milliseconds(1))
+        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    if fresh.as_str() > bumped.as_str() {
+        fresh
+    } else {
+        bumped
+    }
+}
+
 pub(crate) fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }

@@ -10,6 +10,7 @@ import {
   setProviderModel,
 } from "../../lib/tauri/providers";
 import type { ModelInfo, ProviderChoice } from "../../types/provider";
+import { openExternal } from "../../lib/tauri/shell";
 import { button, field, hint as note } from "./controls";
 import { ConfirmAction } from "./ConfirmAction";
 
@@ -180,6 +181,7 @@ export function SetupScreen({ providerId, hasKey, hint, onFinished }: SetupScree
           <span className={note}>
             Checked with the provider, then stored in Windows. PAA never shows the full key again.
           </span>
+          {selectedId === "anthropic" && <ClaudeKeyNote />}
         </label>
       )}
       {models.length > 0 && (
@@ -192,7 +194,7 @@ export function SetupScreen({ providerId, hasKey, hint, onFinished }: SetupScree
           >
             {models.map((model) => (
               <option key={model.id} value={model.id}>
-                {model.id}
+                {model.displayName || model.id}
               </option>
             ))}
           </select>
@@ -237,5 +239,23 @@ export function SetupScreen({ providerId, hasKey, hint, onFinished }: SetupScree
         />
       )}
     </div>
+  );
+}
+
+export function ClaudeKeyNote() {
+  return (
+    <span className="flex flex-col items-start gap-1">
+      <span className={note}>
+        Claude API keys are separate from a Claude.ai subscription. You need API credit in the
+        Console.
+      </span>
+      <button
+        type="button"
+        className={button.quiet}
+        onClick={() => void openExternal("https://platform.claude.com/settings/keys")}
+      >
+        Get a key
+      </button>
+    </span>
   );
 }

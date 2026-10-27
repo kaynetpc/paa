@@ -38,7 +38,7 @@ export function PanelWindow() {
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.defaultPrevented) {
         void hidePanel();
       }
     }

@@ -117,10 +117,13 @@ pub fn send(ctx: ChatContext, conversation_id: &str, text: &str) -> Result<ChatA
             .rename_conversation(&conversation.id, &title_from(&text));
     }
     let _ = ctx.db.touch_conversation(&conversation.id);
-    let assistant = match ctx
-        .db
-        .insert_message(&conversation.id, "assistant", "", "streaming")
-    {
+    let assistant = match ctx.db.insert_message_after(
+        &conversation.id,
+        "assistant",
+        "",
+        "streaming",
+        &user.created_at,
+    ) {
         Ok(message) => message,
         Err(error) => {
             ctx.runs.remove(&conversation.id);

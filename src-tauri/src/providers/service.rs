@@ -15,6 +15,8 @@ const KEY_MAX: usize = 512;
 #[serde(rename_all = "camelCase")]
 pub struct ModelInfo {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -219,6 +221,7 @@ mod tests {
             self.test_key(key)?;
             Ok(vec![ModelInfo {
                 id: "gpt-4o-mini".to_string(),
+                display_name: None,
             }])
         }
 

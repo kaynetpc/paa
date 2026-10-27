@@ -6,6 +6,7 @@ const NAMES: Record<string, string> = {
   openrouter: "OpenRouter",
   groq: "Groq",
   gemini: "Gemini",
+  anthropic: "Anthropic (Claude)",
 };
 
 export function providerLabel(id: string): string {

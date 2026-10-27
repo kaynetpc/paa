@@ -13,7 +13,6 @@ import {
   renameConversation,
   setConversationModel,
   setConversationUseProfile,
-  touchConversation,
 } from "../../lib/tauri/conversations";
 import { addProfileNote, applyProfileProposal } from "../../lib/tauri/profile";
 import { listProviderModels, providerLabel } from "../../lib/tauri/providers";
@@ -123,10 +122,6 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel, onUseProfil
   }, [conversation.id]);
 
   useEffect(() => {
-    void touchConversation(conversation.id).catch(() => undefined);
-  }, [conversation.id]);
-
-  useEffect(() => {
     let active = true;
     listProviderModels(conversation.providerId)
       .then((next) => {
@@ -174,7 +169,10 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel, onUseProfil
       if (clearDraft) {
         setDraft("");
       }
-      setMessages((current) => mergeTurn(current, conversation.id, body, accepted, stamp));
+      const assistantStamp = laterStamp(stamp);
+      setMessages((current) =>
+        mergeTurn(current, conversation.id, body, accepted, stamp, assistantStamp),
+      );
       const next = await getConversation(conversation.id);
       onTitle(next.title);
     } catch (cause) {
@@ -244,6 +242,7 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel, onUseProfil
   function onTitleKey(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "Escape") {
       event.preventDefault();
+      event.stopPropagation();
       skipTitleSave.current = true;
       setEditingTitle(false);
     }
@@ -362,8 +361,8 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel, onUseProfil
             </div>
           )}
         </div>
-        <div className="mt-2 flex items-center gap-2 pl-1">
-          <span className="w-24 shrink-0 truncate text-xs text-neutral-500">
+        <div className="mt-2 flex flex-wrap items-start gap-x-2 gap-y-2 pl-1">
+          <span className="mt-1.5 w-24 shrink-0 truncate text-xs text-neutral-500">
             {providerLabel(conversation.providerId)}
           </span>
           <ModelMenu
@@ -372,17 +371,17 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel, onUseProfil
             disabled={streaming || pending || switching}
             onSelect={(modelId) => void chooseModel(modelId)}
           />
+          <label className="mt-1.5 flex shrink-0 items-center gap-1.5 text-xs text-neutral-600">
+            <input
+              type="checkbox"
+              className="h-3.5 w-3.5"
+              checked={conversation.useProfile}
+              disabled={profileBusy}
+              onChange={(event) => void toggleProfile(event.target.checked)}
+            />
+            Use PAA profile
+          </label>
         </div>
-        <label className="mt-2 flex items-center gap-2 pl-1 text-xs text-neutral-600">
-          <input
-            type="checkbox"
-            className="h-3.5 w-3.5"
-            checked={conversation.useProfile}
-            disabled={profileBusy}
-            onChange={(event) => void toggleProfile(event.target.checked)}
-          />
-          Use PAA profile
-        </label>
         {!conversation.useProfile && (
           <p className={`${hint} mt-1 pl-1`}>This chat leaves your profile out.</p>
         )}
@@ -569,6 +568,8 @@ function ModelMenu({
     }
     function onKey(event: globalThis.KeyboardEvent) {
       if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
         setOpen(false);
       }
     }
@@ -581,7 +582,7 @@ function ModelMenu({
   }, [open]);
 
   return (
-    <div ref={rootRef} className="relative min-w-0 flex-1">
+    <div ref={rootRef} className="min-w-40 flex-1">
       <button
         type="button"
         className={`${field} flex w-full items-center justify-between gap-2 py-1 text-left text-xs`}
@@ -593,20 +594,27 @@ function ModelMenu({
           setOpen((current) => !current);
         }}
       >
-        <span className="truncate">{model || "Choose a model"}</span>
+        <span className="truncate">{modelLabel(models, model)}</span>
         <span aria-hidden="true">▾</span>
       </button>
       {open && (
-        <div className="absolute top-full right-0 left-0 z-20 mt-1 rounded-md border border-neutral-200 bg-white shadow-md">
+        <div className="mt-1 rounded-md border border-neutral-200 bg-white">
           <input
-            className={`${field} m-2 w-[calc(100%-1rem)] text-xs`}
+            className={`${field} mx-2 mt-2 block w-[calc(100%-1rem)] text-xs`}
             value={query}
             placeholder="Search models"
             aria-label="Search models"
             autoFocus
             onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                setOpen(false);
+              }
+            }}
           />
-          <ul role="listbox" className="max-h-40 overflow-auto pb-1">
+          <ul role="listbox" className="max-h-36 overflow-auto pb-1">
             {visible.length === 0 && (
               <li className="px-3 py-2 text-xs text-neutral-500">No matching models.</li>
             )}
@@ -624,7 +632,7 @@ function ModelMenu({
                     onSelect(item.id);
                   }}
                 >
-                  {item.id}
+                  {item.displayName || item.id}
                 </button>
               </li>
             ))}
@@ -640,6 +648,10 @@ function shownReply(content: string): string {
   return at === -1 ? content : content.slice(0, at).trimEnd();
 }
 
+function modelLabel(models: ModelInfo[], current: string): string {
+  return models.find((model) => model.id === current)?.displayName || current || "Choose a model";
+}
+
 function modelOptions(models: ModelInfo[], current: string): ModelInfo[] {
   if (current && !models.some((model) => model.id === current)) {
     return [{ id: current }, ...models];
@@ -652,21 +664,40 @@ function modelOptions(models: ModelInfo[], current: string): ModelInfo[] {
 
 function threadItems(messages: ChatMessage[], changes: ModelChange[]) {
   const items = [
-    ...messages.map((message) => ({
+    ...messages.map((message, index) => ({
       kind: "message" as const,
       at: message.createdAt,
+      order: index,
       id: message.id,
       message,
     })),
-    ...changes.map((change) => ({
+    ...changes.map((change, index) => ({
       kind: "model" as const,
       at: change.createdAt,
+      order: messages.length + index,
       id: change.id,
       model: change.model,
     })),
   ];
-  items.sort((left, right) => left.at.localeCompare(right.at) || left.id.localeCompare(right.id));
+  items.sort((left, right) => {
+    const byTime = left.at.localeCompare(right.at);
+    if (byTime !== 0) {
+      return byTime;
+    }
+    const byPlace = place(left) - place(right);
+    if (byPlace !== 0) {
+      return byPlace;
+    }
+    return left.order - right.order;
+  });
   return items;
+}
+
+function place(item: { kind: string; message?: ChatMessage }): number {
+  if (item.kind === "model") {
+    return 2;
+  }
+  return item.message?.role === "user" ? 0 : 1;
 }
 
 function formatWhen(iso: string): string {
@@ -683,14 +714,25 @@ function formatWhen(iso: string): string {
 }
 
 function previousUserText(messages: ChatMessage[], assistantId: string): string | null {
-  const index = messages.findIndex((message) => message.id === assistantId);
+  const items = threadItems(messages, []);
+  const index = items.findIndex(
+    (item) => item.kind === "message" && item.message.id === assistantId,
+  );
   for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
-    const message = messages[cursor];
-    if (message?.role === "user" && message.content.trim()) {
-      return message.content;
+    const item = items[cursor];
+    if (item?.kind === "message" && item.message.role === "user" && item.message.content.trim()) {
+      return item.message.content;
     }
   }
   return null;
+}
+
+function laterStamp(stamp: string): string {
+  const time = Date.parse(stamp);
+  if (Number.isNaN(time)) {
+    return stamp;
+  }
+  return new Date(time + 1).toISOString();
 }
 
 function mergeTurn(
@@ -699,6 +741,7 @@ function mergeTurn(
   text: string,
   accepted: { userMessageId: string; assistantMessageId: string },
   stamp: string,
+  assistantStamp: string,
 ): ChatMessage[] {
   const user = current.find((message) => message.id === accepted.userMessageId) ?? {
     id: accepted.userMessageId,
@@ -721,8 +764,8 @@ function mergeTurn(
     errorCode: null,
     promptTokens: null,
     completionTokens: null,
-    createdAt: stamp,
-    updatedAt: stamp,
+    createdAt: assistantStamp,
+    updatedAt: assistantStamp,
   };
   const rest = current.filter((message) => message.id !== user.id && message.id !== assistant.id);
   return [...rest, user, assistant];

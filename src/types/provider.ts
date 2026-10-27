@@ -12,4 +12,5 @@ export type ProviderStatus = {
 
 export type ModelInfo = {
   id: string;
+  displayName?: string | null;
 };

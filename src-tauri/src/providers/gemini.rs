@@ -334,7 +334,10 @@ fn parse_models(body: &str) -> Result<Vec<ModelInfo>, AppError> {
                 .strip_prefix("models/")
                 .unwrap_or(row.name.as_str())
                 .to_string();
-            (!id.is_empty()).then_some(ModelInfo { id })
+            (!id.is_empty()).then_some(ModelInfo {
+                id,
+                display_name: None,
+            })
         })
         .collect();
     models.sort_by(|left, right| left.id.cmp(&right.id));

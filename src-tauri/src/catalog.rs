@@ -24,6 +24,10 @@ pub const PROVIDERS: &[ProviderChoice] = &[
         id: "gemini",
         name: "Gemini",
     },
+    ProviderChoice {
+        id: "anthropic",
+        name: "Anthropic (Claude)",
+    },
 ];
 
 pub fn find(id: &str) -> Option<&'static ProviderChoice> {

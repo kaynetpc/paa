@@ -87,6 +87,26 @@ impl Database {
         })
     }
 
+    pub fn insert_message_after(
+        &self,
+        conversation_id: &str,
+        role: &str,
+        content: &str,
+        status: &str,
+        after_stamp: &str,
+    ) -> Result<Message, AppError> {
+        let stamp = super::after(after_stamp);
+        self.insert_message_row(MessageDraft {
+            conversation_id,
+            role,
+            content,
+            status,
+            error_code: None,
+            created_at: &stamp,
+            updated_at: &stamp,
+        })
+    }
+
     pub fn finish_message(
         &self,
         id: &str,
@@ -141,10 +161,13 @@ impl Database {
                  ORDER BY created_at ASC, id ASC",
             )
             .map_err(db_err)?;
-        stmt.query_map(rusqlite::params![conversation_id], map_message)
+        let mut messages = stmt
+            .query_map(rusqlite::params![conversation_id], map_message)
             .map_err(db_err)?
             .collect::<Result<Vec<_>, _>>()
-            .map_err(db_err)
+            .map_err(db_err)?;
+        messages.sort_by(message_order);
+        Ok(messages)
     }
 
     fn insert_message_row(&self, draft: MessageDraft<'_>) -> Result<Message, AppError> {
@@ -232,6 +255,21 @@ fn map_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
         created_at: row.get(8)?,
         updated_at: row.get(9)?,
     })
+}
+
+fn message_order(left: &Message, right: &Message) -> std::cmp::Ordering {
+    left.created_at
+        .cmp(&right.created_at)
+        .then_with(|| role_place(&left.role).cmp(&role_place(&right.role)))
+        .then_with(|| left.id.cmp(&right.id))
+}
+
+fn role_place(role: &str) -> u8 {
+    match role {
+        "user" => 0,
+        "assistant" => 1,
+        _ => 2,
+    }
 }
 
 fn require_role(role: &str) -> Result<(), AppError> {
@@ -327,5 +365,44 @@ mod tests {
                 .items
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_reply_saved_in_the_same_millisecond_stays_after_the_user_message() {
+        let temp = TempDb::open();
+        let conversation = temp.db().create_conversation(Some("Chat"), true).unwrap();
+        let stamp = "2026-10-27T12:57:00.000Z";
+        temp.db()
+            .insert_message_at(
+                &conversation.id,
+                "assistant",
+                "Got it",
+                "complete",
+                None,
+                stamp,
+            )
+            .unwrap();
+        temp.db()
+            .insert_message_at(&conversation.id, "user", "okay", "complete", None, stamp)
+            .unwrap();
+        let history = temp.db().complete_messages(&conversation.id).unwrap();
+        assert_eq!(history[0].content, "okay");
+        assert_eq!(history[1].content, "Got it");
+
+        let user = temp
+            .db()
+            .insert_message(&conversation.id, "user", "next", "complete")
+            .unwrap();
+        let reply = temp
+            .db()
+            .insert_message_after(
+                &conversation.id,
+                "assistant",
+                "",
+                "streaming",
+                &user.created_at,
+            )
+            .unwrap();
+        assert!(reply.created_at > user.created_at);
     }
 }

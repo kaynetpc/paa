@@ -1,3 +1,4 @@
+mod claude;
 mod gemini;
 mod openai;
 mod service;
@@ -9,6 +10,7 @@ use serde::Serialize;
 
 use crate::error::AppError;
 
+pub use claude::ClaudeProvider;
 pub use gemini::GeminiProvider;
 pub use openai::OpenAiProvider;
 pub use service::{
@@ -86,6 +88,7 @@ impl ProviderRegistry {
                 Arc::new(OpenAiProvider::openrouter()),
                 Arc::new(OpenAiProvider::groq()),
                 Arc::new(GeminiProvider::new()),
+                Arc::new(ClaudeProvider::new()),
             ],
         }
     }

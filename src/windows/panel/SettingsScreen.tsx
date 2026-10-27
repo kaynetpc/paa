@@ -18,6 +18,7 @@ import type { Appearance, Settings } from "../../types/settings";
 import { IconBack } from "../icons";
 import { button, field, hint } from "./controls";
 import { ConfirmAction } from "./ConfirmAction";
+import { ClaudeKeyNote } from "./SetupScreen";
 
 type SettingsScreenProps = {
   appearance: Appearance;
@@ -391,6 +392,7 @@ function ProviderSection({
       ) : (
         <p className="text-sm text-neutral-500">No key saved for {name}.</p>
       )}
+      {provider.providerId === "anthropic" && <ClaudeKeyNote />}
       <form
         className="flex flex-col gap-2"
         onSubmit={(event) => {
@@ -471,7 +473,7 @@ function ProviderSection({
           >
             {modelOptions.map((model) => (
               <option key={model.id} value={model.id}>
-                {model.id}
+                {model.displayName || model.id}
               </option>
             ))}
           </select>
