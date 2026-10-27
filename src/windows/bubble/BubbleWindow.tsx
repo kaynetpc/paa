@@ -1,6 +1,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useRef, type PointerEvent } from "react";
 import { openPanel } from "../../lib/tauri/shell";
+import { Mark } from "../icons";
 
 const DRAG_THRESHOLD = 4;
 
@@ -42,13 +43,14 @@ export function BubbleWindow() {
   return (
     <button
       type="button"
-      aria-label="Open PAA"
-      className="h-full w-full cursor-grab rounded-full bg-neutral-900 text-sm font-medium text-white active:cursor-grabbing"
+      aria-label="Open PAA. Click to open, drag to move."
+      title="Click to open. Drag to move."
+      className="paa-bubble h-full w-full cursor-grab active:cursor-grabbing"
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
     >
-      PAA
+      <Mark className="h-full w-full" />
     </button>
   );
 }

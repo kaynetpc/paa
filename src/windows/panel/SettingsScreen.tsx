@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { applyAppearance } from "../../lib/appearance";
-import { errorMessage } from "../../lib/error-message";
+import { errorMessage, messageError } from "../../lib/error-message";
 import { diagnosticsInfo, storageInfo } from "../../lib/tauri/ops";
 import {
   listProviderModels,
@@ -15,7 +15,9 @@ import { settingsGet, settingsUpdate } from "../../lib/tauri/settings";
 import type { DiagnosticsInfo, StorageInfo } from "../../types/ops";
 import type { ModelInfo, ProviderChoice, ProviderStatus } from "../../types/provider";
 import type { Appearance, Settings } from "../../types/settings";
-import { button, field } from "./controls";
+import { IconBack } from "../icons";
+import { button, field, hint } from "./controls";
+import { ConfirmAction } from "./ConfirmAction";
 
 type SettingsScreenProps = {
   onBack: () => void;
@@ -78,8 +80,8 @@ export function SettingsScreen({ onBack, onKeyRemoved }: SettingsScreenProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-3 border-b border-neutral-200 px-3 py-2">
-        <button type="button" className={button.quiet} onClick={onBack}>
-          Back
+        <button type="button" className={button.quiet} aria-label="Back" title="Back" onClick={onBack}>
+          <IconBack />
         </button>
         <h2 className="text-sm font-medium">Settings</h2>
       </div>
@@ -155,6 +157,8 @@ function ProviderSection({
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmReplace, setConfirmReplace] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -200,6 +204,8 @@ function ProviderSection({
     setBusy(true);
     setError("");
     setKey("");
+    setConfirmReplace(false);
+    setConfirmRemove(false);
     setModels([]);
     try {
       const status = await providerStatus(id);
@@ -215,6 +221,19 @@ function ProviderSection({
     }
   }
 
+  function requestSave() {
+    const next = key.trim();
+    if (!next || busy) {
+      return;
+    }
+    if (provider.hasKey) {
+      setConfirmRemove(false);
+      setConfirmReplace(true);
+      return;
+    }
+    void saveKey();
+  }
+
   async function saveKey() {
     const next = key.trim();
     if (!next || busy) {
@@ -225,6 +244,7 @@ function ProviderSection({
     try {
       const saved = await saveProviderKey(provider.providerId, next);
       setKey("");
+      setConfirmReplace(false);
       onProvider(saved);
       const listed = await listProviderModels(provider.providerId);
       setModels(listed);
@@ -252,6 +272,7 @@ function ProviderSection({
     setError("");
     try {
       await removeProviderKey(provider.providerId);
+      setConfirmRemove(false);
       const settings = await settingsGet();
       if (!settings.setupComplete) {
         onKeyRemoved();
@@ -260,6 +281,7 @@ function ProviderSection({
       onProvider(await providerStatus(settings.activeProvider));
     } catch (cause) {
       setError(errorMessage(cause));
+    } finally {
       setBusy(false);
     }
   }
@@ -298,7 +320,7 @@ function ProviderSection({
         className="flex flex-col gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          void saveKey();
+          requestSave();
         }}
       >
         <input
@@ -307,19 +329,62 @@ function ProviderSection({
           autoComplete="off"
           value={key}
           placeholder={provider.hasKey ? "Replace key" : "API key"}
-          onChange={(event) => setKey(event.target.value)}
+          onChange={(event) => {
+            setConfirmReplace(false);
+            setKey(event.target.value);
+          }}
         />
-        <div className="flex gap-2">
-          <button type="submit" className={button.primary} disabled={busy || key.trim() === ""}>
-            {provider.hasKey ? "Replace key" : "Save key"}
-          </button>
-          {provider.hasKey && (
-            <button type="button" className={button.danger} disabled={busy} onClick={() => void removeKey()}>
-              Remove key
+        <p className={hint}>
+          Checked with the provider, then stored in Windows. PAA never shows the full key again.
+        </p>
+        {!confirmReplace && !confirmRemove && (
+          <div className="flex gap-2">
+            <button type="submit" className={button.primary} disabled={busy || key.trim() === ""}>
+              {provider.hasKey ? "Replace key" : "Save key"}
             </button>
-          )}
-        </div>
+            {provider.hasKey && (
+              <button
+                type="button"
+                className={button.danger}
+                disabled={busy}
+                onClick={() => {
+                  setConfirmReplace(false);
+                  setConfirmRemove(true);
+                }}
+              >
+                Remove key
+              </button>
+            )}
+          </div>
+        )}
       </form>
+      {confirmReplace && (
+        <ConfirmAction
+          message={
+            provider.hint
+              ? `Replace the ${name} key ending in ${provider.hint}?`
+              : `Replace the ${name} key?`
+          }
+          confirmLabel="Replace key"
+          busy={busy}
+          onConfirm={() => void saveKey()}
+          onCancel={() => setConfirmReplace(false)}
+        />
+      )}
+      {confirmRemove && (
+        <ConfirmAction
+          message={
+            provider.hint
+              ? `Remove the ${name} key ending in ${provider.hint}? PAA will forget it.`
+              : `Remove the ${name} key? PAA will forget it.`
+          }
+          confirmLabel="Remove key"
+          danger
+          busy={busy}
+          onConfirm={() => void removeKey()}
+          onCancel={() => setConfirmRemove(false)}
+        />
+      )}
       {provider.hasKey && modelOptions.length > 0 && (
         <label className="flex flex-col gap-1 text-sm">
           Model
@@ -335,9 +400,7 @@ function ProviderSection({
               </option>
             ))}
           </select>
-          <span className="text-xs text-neutral-500">
-            New conversations use {name} with this model.
-          </span>
+          <span className={hint}>New conversations use {name} with this model.</span>
         </label>
       )}
       {error && <p className="text-sm text-red-700">{error}</p>}
@@ -368,7 +431,8 @@ function AppearanceSection({
 
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium">Appearance</h3>
+      <h3 className="text-sm font-medium">Theme</h3>
+      <p className={hint}>Light, dark, or match this computer.</p>
       <div className="flex gap-2">
         {APPEARANCES.map((item) => (
           <button
@@ -390,6 +454,7 @@ function StorageSection({ storage }: { storage: StorageInfo }) {
   return (
     <section className="flex flex-col gap-1">
       <h3 className="text-sm font-medium">Storage</h3>
+      <p className={hint}>Conversations stay in this file on this computer.</p>
       <p className="break-all text-sm text-neutral-700">{storage.path}</p>
       <p className="text-sm text-neutral-500">
         {formatBytes(storage.bytes)} · {storage.conversationCount}{" "}
@@ -416,7 +481,7 @@ function DiagnosticsSection({ diagnostics }: { diagnostics: DiagnosticsInfo }) {
         <ul className="flex flex-col gap-1">
           {diagnostics.recentErrors.map((code, index) => (
             <li key={`${code}-${index}`} className="text-sm text-neutral-700">
-              {code}
+              {messageError(code)}
             </li>
           ))}
         </ul>

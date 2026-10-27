@@ -10,7 +10,8 @@ import {
   setProviderModel,
 } from "../../lib/tauri/providers";
 import type { ModelInfo, ProviderChoice } from "../../types/provider";
-import { button, field } from "./controls";
+import { button, field, hint as note } from "./controls";
+import { ConfirmAction } from "./ConfirmAction";
 
 type SetupScreenProps = {
   providerId: string;
@@ -29,6 +30,7 @@ export function SetupScreen({ providerId, hasKey, hint, onFinished }: SetupScree
   const [selected, setSelected] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -121,6 +123,7 @@ export function SetupScreen({ providerId, hasKey, hint, onFinished }: SetupScree
       setShownHint(null);
       setModels([]);
       setSelected("");
+      setConfirmRemove(false);
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -135,8 +138,7 @@ export function SetupScreen({ providerId, hasKey, hint, onFinished }: SetupScree
       <div>
         <h2 className="text-sm font-medium">Set up {name}</h2>
         <p className="mt-1 text-sm text-neutral-500">
-          Your key is checked, then stored in Windows. PAA keeps only the last four characters.
-          Each provider keeps its own key.
+          Each provider keeps its own key. New chats use the provider and model you choose here.
         </p>
       </div>
       <label className="flex flex-col gap-1 text-sm">
@@ -148,6 +150,7 @@ export function SetupScreen({ providerId, hasKey, hint, onFinished }: SetupScree
           onChange={(event) => {
             setError("");
             setKey("");
+            setConfirmRemove(false);
             setSelectedId(event.target.value);
           }}
         >
@@ -160,7 +163,7 @@ export function SetupScreen({ providerId, hasKey, hint, onFinished }: SetupScree
         </select>
       </label>
       {configured && shownHint && (
-        <p className="text-sm text-neutral-700">Saved key ending in {shownHint}</p>
+        <p className="text-sm text-neutral-700">Saved. Key ending in {shownHint}</p>
       )}
       {!configured && (
         <label className="flex flex-col gap-1 text-sm">
@@ -174,6 +177,9 @@ export function SetupScreen({ providerId, hasKey, hint, onFinished }: SetupScree
             className={field}
             onChange={(event) => setKey(event.target.value)}
           />
+          <span className={note}>
+            Checked with the provider, then stored in Windows. PAA never shows the full key again.
+          </span>
         </label>
       )}
       {models.length > 0 && (
@@ -190,7 +196,7 @@ export function SetupScreen({ providerId, hasKey, hint, onFinished }: SetupScree
               </option>
             ))}
           </select>
-          <span className="text-xs text-neutral-500">New conversations use this provider and model.</span>
+          <span className={note}>New conversations use this provider and model.</span>
         </label>
       )}
       {error && <p className="text-sm text-red-700">{error}</p>}
@@ -202,7 +208,7 @@ export function SetupScreen({ providerId, hasKey, hint, onFinished }: SetupScree
             disabled={busy || key.trim().length === 0}
             onClick={() => void testKey()}
           >
-            Test
+            Save and test
           </button>
         )}
         {models.length > 0 && (
@@ -210,12 +216,26 @@ export function SetupScreen({ providerId, hasKey, hint, onFinished }: SetupScree
             Finish
           </button>
         )}
-        {configured && (
-          <button type="button" className={button.quiet} disabled={busy} onClick={() => void remove()}>
+        {configured && !confirmRemove && (
+          <button type="button" className={button.danger} disabled={busy} onClick={() => setConfirmRemove(true)}>
             Remove key
           </button>
         )}
       </div>
+      {confirmRemove && (
+        <ConfirmAction
+          message={
+            shownHint
+              ? `Remove the ${name} key ending in ${shownHint}? PAA will forget it.`
+              : `Remove the ${name} key? PAA will forget it.`
+          }
+          confirmLabel="Remove key"
+          danger
+          busy={busy}
+          onConfirm={() => void remove()}
+          onCancel={() => setConfirmRemove(false)}
+        />
+      )}
     </div>
   );
 }

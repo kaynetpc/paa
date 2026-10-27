@@ -8,10 +8,12 @@ import {
 import { appStatus } from "../../lib/tauri/app";
 import { providerLabel, providerStatus } from "../../lib/tauri/providers";
 import { settingsGet } from "../../lib/tauri/settings";
-import { hidePanel, quitApp } from "../../lib/tauri/shell";
+import { hidePanel } from "../../lib/tauri/shell";
 import type { Conversation } from "../../types/conversation";
+import { IconHide, IconSettings, Mark } from "../icons";
 import { ChatScreen } from "./ChatScreen";
 import { button } from "./controls";
+import { ConfirmAction } from "./ConfirmAction";
 import { SettingsScreen } from "./SettingsScreen";
 import { SetupScreen } from "./SetupScreen";
 
@@ -70,15 +72,30 @@ export function PanelWindow() {
   return (
     <section className="paa-shell flex h-full flex-col text-neutral-900">
       <header className="flex items-center justify-between border-b border-neutral-200 px-4 py-3">
-        <h1 className="text-sm font-medium">PAA</h1>
+        <div className="flex items-center gap-2">
+          <Mark className="h-6 w-6" />
+          <h1 className="text-sm font-medium">PAA</h1>
+        </div>
         <div className="flex items-center gap-1">
           {view === "home" && (
-            <button type="button" className={button.quiet} onClick={() => setView("settings")}>
-              Settings
+            <button
+              type="button"
+              className={button.quiet}
+              aria-label="Settings"
+              title="Settings"
+              onClick={() => setView("settings")}
+            >
+              <IconSettings />
             </button>
           )}
-          <button type="button" className={button.quiet} onClick={() => void quitApp()}>
-            Quit
+          <button
+            type="button"
+            className={button.quiet}
+            aria-label="Hide panel"
+            title="Hide"
+            onClick={() => void hidePanel()}
+          >
+            <IconHide />
           </button>
         </div>
       </header>
@@ -126,6 +143,7 @@ function ConversationList({ onOpen }: { onOpen: (conversation: Conversation) => 
   const [items, setItems] = useState<Conversation[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -193,27 +211,44 @@ function ConversationList({ onOpen }: { onOpen: (conversation: Conversation) => 
           <p className="text-sm text-neutral-500">Conversations are unavailable.</p>
         )}
         {status === "ready" && items.length === 0 && (
-          <p className="px-2 text-sm text-neutral-500">No conversations yet. Start one with New.</p>
+          <p className="px-2 text-sm text-neutral-500">
+            No conversations yet. New starts a chat with the current provider and model.
+          </p>
         )}
         {status === "ready" && items.length > 0 && (
           <ul className="flex flex-col gap-1">
             {items.map((item) => (
-              <li key={item.id} className="flex items-center gap-2 rounded-lg px-2 py-2 hover:bg-neutral-50">
-                <button
-                  type="button"
-                  className="min-w-0 flex-1 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"
-                  onClick={() => onOpen(item)}
-                >
-                  <span className="block truncate text-sm">{item.title}</span>
-                  {item.model && (
-                    <span className="block truncate text-xs text-neutral-500">
-                      {providerLabel(item.providerId)} · {item.model}
-                    </span>
-                  )}
-                </button>
-                <button type="button" className={button.danger} onClick={() => void remove(item.id)}>
-                  Delete
-                </button>
+              <li key={item.id} className="rounded-lg px-2 py-2 hover:bg-neutral-50">
+                {pendingDelete === item.id ? (
+                  <ConfirmAction
+                    message={`Delete "${item.title}"? This cannot be undone.`}
+                    confirmLabel="Delete"
+                    danger
+                    onConfirm={() => {
+                      setPendingDelete(null);
+                      void remove(item.id);
+                    }}
+                    onCancel={() => setPendingDelete(null)}
+                  />
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="min-w-0 flex-1 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"
+                      onClick={() => onOpen(item)}
+                    >
+                      <span className="block truncate text-sm">{item.title}</span>
+                      {item.model && (
+                        <span className="block truncate text-xs text-neutral-500">
+                          {providerLabel(item.providerId)} · {item.model}
+                        </span>
+                      )}
+                    </button>
+                    <button type="button" className={button.danger} onClick={() => setPendingDelete(item.id)}>
+                      Delete
+                    </button>
+                  </div>
+                )}
               </li>
             ))}
           </ul>

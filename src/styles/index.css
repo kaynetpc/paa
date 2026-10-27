@@ -12,49 +12,67 @@ body {
   overflow: hidden;
 }
 
+.paa-bubble {
+  filter: drop-shadow(0 2px 6px rgb(0 0 0 / 35%));
+}
+
 .paa-shell {
-  background: #fff;
-  color: #171717;
+  background: var(--paa-background);
+  color: var(--paa-text);
 }
 
-.dark .paa-shell {
-  background: #171717;
-  color: #f5f5f5;
+.paa-shell .text-neutral-900,
+.paa-shell .text-neutral-800,
+.paa-shell .text-neutral-700 {
+  color: var(--paa-text);
 }
 
-.dark .paa-shell .text-neutral-900 {
-  color: #f5f5f5;
+.paa-shell .text-neutral-600,
+.paa-shell .text-neutral-500 {
+  color: var(--paa-text-secondary);
 }
 
-.dark .paa-shell .text-neutral-800,
-.dark .paa-shell .text-neutral-700 {
-  color: #e5e5e5;
+.paa-shell .bg-white {
+  background-color: var(--paa-surface);
 }
 
-.dark .paa-shell .text-neutral-600,
-.dark .paa-shell .text-neutral-500 {
-  color: #a3a3a3;
+.paa-shell .bg-neutral-50,
+.paa-shell .bg-neutral-100,
+.paa-shell .hover\:bg-neutral-50:hover,
+.paa-shell .hover\:bg-neutral-100:hover {
+  background-color: var(--paa-surface-secondary);
 }
 
-.dark .paa-shell .bg-white,
-.dark .paa-shell .bg-neutral-50,
-.dark .paa-shell .bg-neutral-100 {
-  background-color: #262626;
+.paa-shell .border-neutral-200,
+.paa-shell .border-neutral-300 {
+  border-color: var(--paa-border);
 }
 
-.dark .paa-shell .border-neutral-200,
-.dark .paa-shell .border-neutral-300 {
-  border-color: #404040;
+.paa-shell .bg-neutral-900 {
+  background-color: var(--paa-primary);
 }
 
-.dark .paa-shell .bg-neutral-900 {
-  background-color: #f5f5f5;
+.paa-shell .hover\:bg-neutral-800:hover {
+  background-color: var(--paa-primary-hover);
 }
 
-.dark .paa-shell .text-white {
-  color: #171717;
+.paa-shell button.bg-neutral-900:active {
+  background-color: var(--paa-primary-pressed);
 }
 
-.dark .paa-shell .text-red-700 {
-  color: #fca5a5;
+.paa-shell .text-white {
+  color: var(--paa-primary-text);
+}
+
+.paa-shell .text-red-700 {
+  color: var(--paa-danger);
+}
+
+.paa-shell .hover\:bg-red-50:hover {
+  background-color: color-mix(in srgb, var(--paa-danger) 14%, transparent);
+}
+
+.paa-shell .focus-visible\:outline-neutral-900:focus-visible,
+.paa-shell .focus-visible\:outline-red-700:focus-visible {
+  outline-color: var(--paa-focus-ring);
 }

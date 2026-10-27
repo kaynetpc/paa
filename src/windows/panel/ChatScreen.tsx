@@ -12,7 +12,8 @@ import { listProviderModels, providerLabel } from "../../lib/tauri/providers";
 import type { Conversation, ModelChange } from "../../types/conversation";
 import type { ModelInfo } from "../../types/provider";
 import type { ChatMessage } from "../../types/message";
-import { button, field } from "./controls";
+import { IconBack, IconSend, IconStop } from "../icons";
+import { button, field, hint } from "./controls";
 import { MarkdownView } from "./MarkdownView";
 
 type ChatScreenProps = {
@@ -195,8 +196,8 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel }: ChatScree
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-3 border-b border-neutral-200 px-3 py-2">
-        <button type="button" className={button.quiet} onClick={onBack}>
-          Back
+        <button type="button" className={button.quiet} aria-label="Back" title="Back" onClick={onBack}>
+          <IconBack />
         </button>
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-sm font-medium">{conversation.title}</h2>
@@ -276,14 +277,20 @@ export function ChatScreen({ conversation, onBack, onTitle, onModel }: ChatScree
         />
         {streaming ? (
           <button type="button" className={button.secondary} onClick={() => void stop()}>
+            <IconStop />
             Stop
           </button>
         ) : (
           <button type="submit" className={button.primary} disabled={pending || draft.trim() === ""}>
+            <IconSend />
             Send
           </button>
         )}
       </form>
+      <p className={`${hint} px-4 pb-3`}>
+        Enter to send. Shift+Enter for a new line. Messages are sent to{" "}
+        {providerLabel(conversation.providerId)} when you send them.
+      </p>
     </div>
   );
 }
