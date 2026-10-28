@@ -1,5 +1,6 @@
 mod catalog;
 mod chat;
+mod draft;
 mod commands;
 mod db;
 mod error;

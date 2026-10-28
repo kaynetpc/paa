@@ -85,6 +85,17 @@ impl ChatEvents for TauriChatEvents {
             },
         );
     }
+
+    fn draft_ready(&self, assistant_message_id: &str, draft: &crate::draft::Draft) {
+        emit(
+            &self.app,
+            "draft://ready",
+            DraftReadyEvent {
+                assistant_message_id,
+                draft,
+            },
+        );
+    }
 }
 
 fn emit<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: T) {
@@ -134,6 +145,14 @@ struct ProfileProposalEvent<'a> {
     assistant_message_id: &'a str,
     #[serde(flatten)]
     proposal: &'a crate::profile_source::ProfileProposal,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DraftReadyEvent<'a> {
+    assistant_message_id: &'a str,
+    #[serde(flatten)]
+    draft: &'a crate::draft::Draft,
 }
 
 #[tauri::command]

@@ -25,6 +25,7 @@ import {
   setConversationProvider,
   setConversationUseProfile,
 } from "../../lib/tauri/conversations";
+import { chooseDraftPath, saveDraft, sendDraft } from "../../lib/tauri/draft";
 import { addProfileNote, applyProfileProposal } from "../../lib/tauri/profile";
 import { listProviderModels, providerCatalog, providerLabel, providerStatus } from "../../lib/tauri/providers";
 import { transcribeSpeech } from "../../lib/tauri/speech";
@@ -34,6 +35,7 @@ import type { ModelInfo, ProviderChoice } from "../../types/provider";
 import type { ChatMessage } from "../../types/message";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
+import { ConfirmInline } from "../../ui/ConfirmInline";
 import { Chip } from "../../ui/Chip";
 import { Field } from "../../ui/Field";
 import { IconButton } from "../../ui/IconButton";
@@ -50,6 +52,14 @@ type ProfileProposalCard = {
   email: string;
   about: string;
   cv: string;
+};
+
+type DraftCard = {
+  assistantMessageId: string;
+  kind: string;
+  title: string;
+  body: string;
+  to: string;
 };
 
 type TalkSession = {
@@ -109,6 +119,9 @@ export function ChatScreen({
   const [savedIdeas, setSavedIdeas] = useState<Record<string, boolean>>({});
   const [proposal, setProposal] = useState<ProfileProposalCard | null>(null);
   const [proposalNotice, setProposalNotice] = useState("");
+  const [draftCard, setDraftCard] = useState<DraftCard | null>(null);
+  const [draftConfirm, setDraftConfirm] = useState<"save" | "send" | null>(null);
+  const [draftNotice, setDraftNotice] = useState("");
   const [profileBusy, setProfileBusy] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(conversation.title);
@@ -224,6 +237,11 @@ export function ChatScreen({
       listen<ProfileProposalCard>("profile://proposal", (event) => {
         setProposal(event.payload);
         setProposalNotice("");
+      }),
+      listen<DraftCard>("draft://ready", (event) => {
+        setDraftCard(event.payload);
+        setDraftConfirm(null);
+        setDraftNotice("");
       }),
     ]).then((unlisten) => {
       if (!active) {
@@ -491,6 +509,30 @@ export function ChatScreen({
       await applyProfileProposal(proposal);
       setProposal(null);
       setProposalNotice("Profile updated on this machine.");
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
+  }
+
+  async function confirmDraft() {
+    if (!draftCard || !draftConfirm) {
+      return;
+    }
+    setError("");
+    try {
+      if (draftConfirm === "send") {
+        await sendDraft(draftCard.to, draftCard.title, draftCard.body);
+        setDraftNotice("Opened in your mail app. PAA did not send it.");
+      } else {
+        const path = await chooseDraftPath(draftCard.kind === "email" ? "follow-up.txt" : "update-log.md");
+        if (!path) {
+          return;
+        }
+        await saveDraft(path, draftCard.body);
+        setDraftNotice("Saved on this computer.");
+      }
+      setDraftCard(null);
+      setDraftConfirm(null);
     } catch (cause) {
       setError(errorMessage(cause));
     }
@@ -1033,6 +1075,50 @@ export function ChatScreen({
         </div>
       )}
       {proposalNotice && <p className={`${hint} mx-auto w-full max-w-[720px] px-4`}>{proposalNotice}</p>}
+      {draftCard && (
+        <div className="mx-auto mb-2 w-full max-w-[720px] px-4">
+          <div className="rounded-lg border border-neutral-200 px-3 py-2">
+            <p className="text-sm font-medium">
+              {draftCard.kind === "email" ? "Follow-up email" : "Update log"}
+            </p>
+            {draftCard.title && <p className="mt-1 text-sm">{draftCard.title}</p>}
+            {draftCard.to && <p className="mt-1 text-sm">To: {draftCard.to}</p>}
+            <p className="mt-1 whitespace-pre-wrap text-sm">{draftCard.body}</p>
+            <div className="mt-2">
+              {draftConfirm ? (
+                <ConfirmInline
+                  message={
+                    draftConfirm === "send"
+                      ? "Open this draft in your mail app? PAA does not send it."
+                      : "Save this draft as a file on this computer?"
+                  }
+                  confirmLabel={draftConfirm === "send" ? "Open mail" : "Save"}
+                  onConfirm={() => void confirmDraft()}
+                  onCancel={() => setDraftConfirm(null)}
+                />
+              ) : (
+                <div className="flex gap-2">
+                  {draftCard.kind === "email" ? (
+                    <Button onClick={() => setDraftConfirm("send")}>Send</Button>
+                  ) : (
+                    <Button onClick={() => setDraftConfirm("save")}>Save</Button>
+                  )}
+                  <Button
+                    variant="quiet"
+                    onClick={() => {
+                      setDraftCard(null);
+                      setDraftConfirm(null);
+                    }}
+                  >
+                    Not now
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      {draftNotice && <p className={`${hint} mx-auto w-full max-w-[720px] px-4`}>{draftNotice}</p>}
       <form
         className="mx-auto flex w-full max-w-[720px] items-end gap-2 border-t border-neutral-200 px-4 py-3"
         onSubmit={(event) => {
@@ -1371,8 +1457,11 @@ function ModelMenu({
 }
 
 function shownReply(content: string): string {
-  const at = content.indexOf("```paa-profile");
-  return at === -1 ? content : content.slice(0, at).trimEnd();
+  const profile = content.indexOf("```paa-profile");
+  const draft = content.indexOf("```paa-draft");
+  const cuts = [profile, draft].filter((at) => at !== -1);
+  if (cuts.length === 0) return content;
+  return content.slice(0, Math.min(...cuts)).trimEnd();
 }
 
 function modelLabel(models: ModelInfo[], current: string): string {

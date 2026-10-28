@@ -61,6 +61,7 @@ pub trait ChatEvents: Send + Sync {
         _proposal: &crate::profile_source::ProfileProposal,
     ) {
     }
+    fn draft_ready(&self, _assistant_message_id: &str, _draft: &crate::draft::Draft) {}
 }
 
 pub struct ChatContext {
@@ -238,7 +239,7 @@ fn stream_turn(job: &Job, sink: &mut EmittingSink) -> Result<Usage, AppError> {
     let preface = if crate::profile_source::wants_profile_update(&job.user_text) {
         Some(crate::profile_source::update_preface(&job.user_text))
     } else {
-        None
+        crate::draft::draft_kind(&job.user_text).map(crate::draft::draft_preface)
     };
     let request = ChatRequest {
         model: job.model.clone(),
@@ -256,11 +257,15 @@ fn stream_turn(job: &Job, sink: &mut EmittingSink) -> Result<Usage, AppError> {
 fn settle(job: &Job, partial: &str, outcome: Result<Usage, AppError>) {
     match outcome {
         Ok(usage) => {
-            let (visible, proposal) = if crate::profile_source::wants_profile_update(&job.user_text)
+            let (visible, proposal, draft) = if crate::profile_source::wants_profile_update(&job.user_text)
             {
-                crate::profile_source::split_profile_proposal(partial)
+                let (visible, proposal) = crate::profile_source::split_profile_proposal(partial);
+                (visible, proposal, None)
+            } else if crate::draft::draft_kind(&job.user_text).is_some() {
+                let (visible, draft) = crate::draft::split_draft(partial);
+                (visible, None, draft)
             } else {
-                (partial.to_string(), None)
+                (partial.to_string(), None, None)
             };
             if let Err(error) = job.db.finish_message(
                 &job.assistant_id,
@@ -277,6 +282,9 @@ fn settle(job: &Job, partial: &str, outcome: Result<Usage, AppError>) {
             let _ = job.db.touch_conversation(&job.conversation_id);
             if let Some(proposal) = proposal {
                 job.events.profile_proposal(&job.assistant_id, &proposal);
+            }
+            if let Some(draft) = draft {
+                job.events.draft_ready(&job.assistant_id, &draft);
             }
             job.events.done(&job.assistant_id, &usage);
         }
@@ -717,6 +725,70 @@ mod tests {
         assert!(!user.content.contains("paa-profile"));
         let seen = script.seen.lock().unwrap().clone();
         assert!(seen.iter().any(|turn| turn.content.contains("paa-profile")));
+    }
+
+    #[test]
+    fn a_draft_stays_in_the_chat_and_is_not_written() {
+        let root = std::env::temp_dir().join(format!(
+            "paa-chat-draft-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("notes.txt"), "PROJECT-MARKER-DRAFT").unwrap();
+        let stray = root.join("should-not-exist.md");
+        let temp = TempDb::open();
+        let project = temp
+            .db()
+            .create_project("Demo", &root.display().to_string())
+            .unwrap();
+        let chat = conversation(&temp);
+        temp.db()
+            .set_conversation_project(&chat.id, Some(&project.id))
+            .unwrap();
+        let reply = "Here is the draft.\n```paa-draft\n{\"kind\":\"log\",\"title\":\"Friday\",\"body\":\"SHIP-NOTE\"}\n```";
+        let script = std::sync::Arc::new(Script {
+            seen: std::sync::Mutex::new(Vec::new()),
+            mode: Mode::Words(vec![reply.to_string()]),
+            started: AtomicBool::new(false),
+        });
+        let accepted = send(
+            context(&temp, script.clone(), std::sync::Arc::new(Log::default())),
+            &chat.id,
+            "Draft the update log",
+        )
+        .unwrap();
+        let assistant = wait_until_settled(temp.db(), &chat.id, &accepted.assistant_message_id);
+        assert!(assistant.content.contains("SHIP-NOTE"));
+        assert!(!assistant.content.contains("paa-draft"));
+        assert!(!stray.exists());
+        let seen = script.seen.lock().unwrap().clone();
+        assert!(seen.iter().any(|turn| turn.content.contains("PROJECT-MARKER-DRAFT")));
+        assert!(seen.iter().any(|turn| turn.content.contains("paa-draft")));
+        assert!(seen.iter().any(|turn| turn.content == "Draft the update log"));
+
+        temp.db().set_conversation_project(&chat.id, None).unwrap();
+        let email = "Here is the email.\n```paa-draft\n{\"kind\":\"email\",\"title\":\"Hello\",\"to\":\"ada@example.com\",\"body\":\"FOLLOW-UP\"}\n```";
+        let detached = std::sync::Arc::new(Script {
+            seen: std::sync::Mutex::new(Vec::new()),
+            mode: Mode::Words(vec![email.to_string()]),
+            started: AtomicBool::new(false),
+        });
+        let accepted = send(
+            context(&temp, detached.clone(), std::sync::Arc::new(Log::default())),
+            &chat.id,
+            "Draft the follow-up email",
+        )
+        .unwrap();
+        let assistant = wait_until_settled(temp.db(), &chat.id, &accepted.assistant_message_id);
+        assert!(assistant.content.contains("FOLLOW-UP"));
+        assert!(!stray.exists());
+        let seen = detached.seen.lock().unwrap().clone();
+        assert!(seen.iter().all(|turn| !turn.content.contains("PROJECT-MARKER-DRAFT")));
+        assert!(seen.iter().any(|turn| turn.content.contains("follow-up email")));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

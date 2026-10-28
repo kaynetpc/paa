@@ -1,5 +1,6 @@
 mod app;
 mod chat;
+mod draft;
 mod conversations;
 mod ops;
 mod profile;
@@ -44,6 +45,9 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         conversations::message_list,
         chat::chat_send,
         chat::chat_cancel,
+        draft::draft_choose_path,
+        draft::draft_save,
+        draft::draft_send,
         speech::speech_transcribe,
         wake::wake_status,
         wake::wake_set_enabled,
