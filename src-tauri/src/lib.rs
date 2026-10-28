@@ -8,6 +8,7 @@ mod profile_source;
 mod projects;
 mod providers;
 mod security;
+mod wake;
 mod windows;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -23,6 +24,7 @@ pub fn run() {
         .manage(keystore::Secrets::production())
         .manage(providers::ProviderRegistry::new())
         .manage(chat::ChatRuns::default())
+        .manage(wake::WakeHub::default())
         .invoke_handler(commands::handler())
         .setup(|app| {
             windows::start(app.handle())?;

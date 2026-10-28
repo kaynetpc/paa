@@ -25,6 +25,8 @@ pub enum AppError {
     ProjectUnavailable,
     #[error("This provider cannot transcribe speech.")]
     SpeechUnsupported,
+    #[error("Wake listening is not available on this computer.")]
+    WakeUnavailable,
     #[error("A response is already being generated.")]
     Busy,
     #[error("The local database request failed.")]
@@ -52,6 +54,7 @@ impl AppError {
             "INVALID_CONFIG" => Self::InvalidConfig,
             "PROJECT_UNAVAILABLE" => Self::ProjectUnavailable,
             "SPEECH_UNSUPPORTED" => Self::SpeechUnsupported,
+            "WAKE_UNAVAILABLE" => Self::WakeUnavailable,
             "BUSY" => Self::Busy,
             "DATABASE" => Self::Database,
             "INTERRUPTED" => Self::Interrupted,
@@ -71,6 +74,7 @@ impl AppError {
             Self::InvalidConfig => "INVALID_CONFIG",
             Self::ProjectUnavailable => "PROJECT_UNAVAILABLE",
             Self::SpeechUnsupported => "SPEECH_UNSUPPORTED",
+            Self::WakeUnavailable => "WAKE_UNAVAILABLE",
             Self::Busy => "BUSY",
             Self::Database => "DATABASE",
             Self::Interrupted => "INTERRUPTED",
@@ -96,7 +100,7 @@ impl Serialize for AppError {
 mod tests {
     use super::AppError;
 
-    const VARIANTS: [AppError; 13] = [
+    const VARIANTS: [AppError; 14] = [
         AppError::InvalidKey,
         AppError::ProviderUnavailable,
         AppError::Network,
@@ -105,6 +109,7 @@ mod tests {
         AppError::InvalidConfig,
         AppError::ProjectUnavailable,
         AppError::SpeechUnsupported,
+        AppError::WakeUnavailable,
         AppError::Busy,
         AppError::Database,
         AppError::Interrupted,
@@ -130,6 +135,7 @@ mod tests {
                 "INVALID_CONFIG",
                 "PROJECT_UNAVAILABLE",
                 "SPEECH_UNSUPPORTED",
+                "WAKE_UNAVAILABLE",
                 "BUSY",
                 "DATABASE",
                 "INTERRUPTED",

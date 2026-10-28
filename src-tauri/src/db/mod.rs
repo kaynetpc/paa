@@ -200,10 +200,29 @@ fn open_and_publish(app: AppHandle) {
     match opened {
         Ok((db, settings)) => {
             app.state::<DbGate>().set_ready(db);
+            let wake_enabled = settings.wake_enabled;
             let app_for_ui = app.clone();
             let _ = app.run_on_main_thread(move || {
                 crate::windows::restore_settings(&app_for_ui, &settings);
             });
+            if wake_enabled {
+                let wake_app = app.clone();
+                let _ = std::thread::Builder::new()
+                    .name("paa-wake-boot".to_string())
+                    .spawn(move || {
+                        if wake_app
+                            .state::<crate::wake::WakeHub>()
+                            .set_enabled(&wake_app, true)
+                            .is_err()
+                            && let Ok(db) = wake_app.state::<DbGate>().wait()
+                        {
+                            let _ = db.update_settings(&SettingsPatch {
+                                wake_enabled: Some(false),
+                                ..SettingsPatch::default()
+                            });
+                        }
+                    });
+            }
         }
         Err(error) => {
             eprintln!("database failed to open: {error}");

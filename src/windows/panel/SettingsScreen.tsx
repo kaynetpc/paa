@@ -30,6 +30,10 @@ type SettingsScreenProps = {
   appearance: Appearance;
   colors: StoredTheme;
   newChatUseProfile: boolean;
+  wakeEnabled: boolean;
+  wakePhrase: string;
+  wakeError: string;
+  onWakeEnabled: (value: boolean) => void;
   onNewChatUseProfile: (value: boolean) => void;
   onOpenProfile: () => void;
   onAppearance: (appearance: Appearance) => void;
@@ -54,6 +58,10 @@ export function SettingsScreen({
   appearance,
   colors,
   newChatUseProfile,
+  wakeEnabled,
+  wakePhrase,
+  wakeError,
+  onWakeEnabled,
   onNewChatUseProfile,
   onOpenProfile,
   onAppearance,
@@ -118,6 +126,12 @@ export function SettingsScreen({
               onEnabled={onNewChatUseProfile}
               onOpen={onOpenProfile}
             />
+            <VoiceSection
+              enabled={wakeEnabled}
+              phrase={wakePhrase}
+              error={wakeError}
+              onEnabled={onWakeEnabled}
+            />
             <ProviderSection
               provider={loaded.provider}
               activeProviderId={loaded.settings.activeProvider}
@@ -162,6 +176,31 @@ export function SettingsScreen({
         )}
       </div>
     </div>
+  );
+}
+
+function VoiceSection({
+  enabled,
+  phrase,
+  error,
+  onEnabled,
+}: {
+  enabled: boolean;
+  phrase: string;
+  error: string;
+  onEnabled: (value: boolean) => void;
+}) {
+  return (
+    <section className="paa-card flex flex-col gap-2">
+      <h3 className="text-sm font-medium">Voice</h3>
+      <Switch
+        label={`Listen for ${phrase}`}
+        hint="Off until you turn it on. Only the words after the phrase are sent. The phrase can be changed later."
+        checked={enabled}
+        onChange={onEnabled}
+      />
+      {error && <p className="text-sm text-neutral-500">{error}</p>}
+    </section>
   );
 }
 

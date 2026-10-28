@@ -158,14 +158,21 @@ fn skipped_dir(name: &str) -> bool {
 }
 
 fn allowed_file(name: &str) -> bool {
-    if BLOCKED_NAMES.iter().any(|blocked| name.eq_ignore_ascii_case(blocked)) {
+    if BLOCKED_NAMES
+        .iter()
+        .any(|blocked| name.eq_ignore_ascii_case(blocked))
+    {
         return false;
     }
     let path = Path::new(name);
     if let Some(extension) = path.extension().and_then(|ext| ext.to_str()) {
-        return TEXT_EXTENSIONS.iter().any(|allowed| extension.eq_ignore_ascii_case(allowed));
+        return TEXT_EXTENSIONS
+            .iter()
+            .any(|allowed| extension.eq_ignore_ascii_case(allowed));
     }
-    BARE_NAMES.iter().any(|allowed| name.eq_ignore_ascii_case(allowed))
+    BARE_NAMES
+        .iter()
+        .any(|allowed| name.eq_ignore_ascii_case(allowed))
 }
 
 fn display_relative(path: &Path) -> String {
@@ -236,7 +243,10 @@ mod tests {
         fs::write(root.join("credentials.json"), "{\"token\":\"CRED-SECRET\"}").unwrap();
         fs::write(root.join("picture.png"), "PNG-SECRET").unwrap();
         fs::write(root.join("outside-looking.txt"), "still inside").unwrap();
-        let sibling = root.parent().unwrap().join(format!("{}-sibling", root.file_name().unwrap().to_string_lossy()));
+        let sibling = root.parent().unwrap().join(format!(
+            "{}-sibling",
+            root.file_name().unwrap().to_string_lossy()
+        ));
         fs::create_dir_all(&sibling).unwrap();
         fs::write(sibling.join("nope.txt"), "SIBLING-SECRET").unwrap();
 
@@ -271,7 +281,11 @@ mod tests {
     fn the_file_cap_leaves_the_rest_out() {
         let root = scratch("many");
         for index in 0..25 {
-            fs::write(root.join(format!("file-{index:02}.txt")), format!("body {index}")).unwrap();
+            fs::write(
+                root.join(format!("file-{index:02}.txt")),
+                format!("body {index}"),
+            )
+            .unwrap();
         }
         let excerpt = excerpt(&root, "Many").unwrap();
         assert_eq!(excerpt.files.len(), 20);
@@ -282,7 +296,10 @@ mod tests {
     }
 
     fn scratch(name: &str) -> std::path::PathBuf {
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let path = std::env::temp_dir().join(format!("paa-project-{name}-{nanos}"));
         fs::create_dir_all(&path).unwrap();
         path

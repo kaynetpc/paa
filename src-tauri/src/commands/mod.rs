@@ -8,6 +8,7 @@ mod providers;
 mod settings;
 mod shell;
 mod speech;
+mod wake;
 
 use tauri::ipc::Invoke;
 
@@ -44,6 +45,11 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         chat::chat_send,
         chat::chat_cancel,
         speech::speech_transcribe,
+        wake::wake_status,
+        wake::wake_set_enabled,
+        wake::wake_begin,
+        wake::wake_suspend,
+        wake::wake_resume,
         ops::storage_info,
         ops::diagnostics_info,
         profile::profile_get,

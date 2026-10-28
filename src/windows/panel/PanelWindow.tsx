@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { applyAppearance } from "../../lib/appearance";
+import { errorMessage } from "../../lib/error-message";
+import { listeningLabel, type WakeStatus } from "../../lib/wake";
 import {
   createConversation,
   deleteConversation,
@@ -8,12 +11,14 @@ import {
 import { appStatus } from "../../lib/tauri/app";
 import { providerLabel, providerStatus } from "../../lib/tauri/providers";
 import { settingsGet, settingsUpdate } from "../../lib/tauri/settings";
+import { wakeBegin, wakeResume, wakeSetEnabled, wakeStatus } from "../../lib/tauri/wake";
 import { conversationBucket, conversationBuckets, exactTime, relativeTime } from "../../lib/relative-time";
 import { hidePanel, quitApp } from "../../lib/tauri/shell";
 import { defaultStoredTheme, parseStoredTheme, type StoredTheme } from "../../theme";
 import type { Conversation } from "../../types/conversation";
 import type { Appearance } from "../../types/settings";
 import { Button } from "../../ui/Button";
+import { Chip } from "../../ui/Chip";
 import { EmptyState } from "../../ui/EmptyState";
 import { Field } from "../../ui/Field";
 import { IconButton } from "../../ui/IconButton";
@@ -35,6 +40,14 @@ export function PanelWindow() {
   const [chat, setChat] = useState<Conversation | null>(null);
   const [appearance, setAppearance] = useState<Appearance>("system");
   const [newChatUseProfile, setNewChatUseProfile] = useState(true);
+  const [wakeEnabled, setWakeEnabled] = useState(false);
+  const [wake, setWake] = useState<WakeStatus>({
+    phase: "off",
+    phrase: "Hey PAA",
+    pending: false,
+  });
+  const [wakeError, setWakeError] = useState("");
+  const [wakeToken, setWakeToken] = useState(0);
   const [profileReturn, setProfileReturn] = useState<"home" | "settings">("home");
   const [themeColors, setThemeColors] = useState<StoredTheme>(defaultStoredTheme);
   const [replying, setReplying] = useState(false);
@@ -79,6 +92,7 @@ export function PanelWindow() {
         applyAppearance(settings.appearance, colors);
         setAppearance(settings.appearance);
         setNewChatUseProfile(settings.newChatUseProfile);
+        setWakeEnabled(settings.wakeEnabled);
         setThemeColors(colors);
         setProviderId(settings.activeProvider);
         setHasKey(provider.hasKey);
@@ -103,6 +117,95 @@ export function PanelWindow() {
       media.removeEventListener("change", onScheme);
     };
   }, []);
+
+  const chatRef = useRef(chat);
+  const profileRef = useRef(newChatUseProfile);
+  const claiming = useRef(false);
+
+  useEffect(() => {
+    chatRef.current = chat;
+    profileRef.current = newChatUseProfile;
+  }, [chat, newChatUseProfile]);
+
+  const claimWake = useCallback(async () => {
+    if (claiming.current) {
+      return;
+    }
+    claiming.current = true;
+    try {
+      const claimed = await wakeBegin();
+      if (!claimed) {
+        return;
+      }
+      setWake((current) => ({ ...current, phase: "hearing", pending: false }));
+      if (!chatRef.current) {
+        const created = await createConversation(undefined, profileRef.current);
+        setChat(created);
+        setView("home");
+      }
+      setWakeToken((value) => value + 1);
+    } catch {
+      await wakeResume().catch(() => undefined);
+    } finally {
+      claiming.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const stops: Array<() => void> = [];
+    void wakeStatus()
+      .then((status) => {
+        if (!active) {
+          return;
+        }
+        setWake(status);
+        if (status.pending) {
+          void claimWake();
+        }
+      })
+      .catch(() => undefined);
+    void listen<WakeStatus>("wake://state", (event) => {
+      if (!active) {
+        return;
+      }
+      setWake(event.payload);
+    }).then((stop) => stops.push(stop));
+    void listen("wake://heard", () => {
+      if (active) {
+        void claimWake();
+      }
+    }).then((stop) => stops.push(stop));
+    void listen("wake://failed", () => {
+      if (!active) {
+        return;
+      }
+      setWakeEnabled(false);
+      setWake((current) => ({ ...current, phase: "off", pending: false }));
+      setWakeError("Wake listening is not available on this computer.");
+    }).then((stop) => stops.push(stop));
+    return () => {
+      active = false;
+      stops.forEach((stop) => stop());
+    };
+  }, [claimWake]);
+
+  function changeWake(enabled: boolean) {
+    const previous = wakeEnabled;
+    setWakeEnabled(enabled);
+    setWakeError("");
+    void settingsUpdate({ wakeEnabled: enabled })
+      .then(() => wakeSetEnabled(enabled))
+      .then((status) => setWake(status))
+      .catch((cause: unknown) => {
+        setWakeEnabled(previous);
+        setWake((current) => ({ ...current, phase: previous ? current.phase : "off", pending: false }));
+        setWakeError(errorMessage(cause));
+        if (enabled) {
+          void settingsUpdate({ wakeEnabled: false }).catch(() => undefined);
+        }
+      });
+  }
 
   function changeAppearance(next: Appearance) {
     const previous = appearance;
@@ -142,6 +245,7 @@ export function PanelWindow() {
               ? "Chats"
               : "PAA";
   const showBack = view === "settings" || view === "profile" || (view === "home" && chat !== null);
+  const wakeLabel = listeningLabel(wake.phase, wake.phrase);
 
   function goBack() {
     if (view === "profile") {
@@ -174,6 +278,7 @@ export function PanelWindow() {
           )}
           <Mark className="h-6 w-6 shrink-0" />
           <h1 className="truncate">{screenTitle}</h1>
+          {wakeLabel && <Chip>{wakeLabel}</Chip>}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {view === "home" && (
@@ -230,6 +335,10 @@ export function PanelWindow() {
           appearance={appearance}
           colors={themeColors}
           newChatUseProfile={newChatUseProfile}
+          wakeEnabled={wakeEnabled}
+          wakePhrase={wake.phrase}
+          wakeError={wakeError}
+          onWakeEnabled={changeWake}
           onNewChatUseProfile={setNewChatUseProfile}
           onOpenProfile={() => {
             setProfileReturn("settings");
@@ -263,6 +372,7 @@ export function PanelWindow() {
             setChat((current) => (current ? { ...current, useProfile } : current))
           }
           onProject={setChat}
+          wakeToken={wakeToken}
         />
       )}
       {view === "home" && !chat && (

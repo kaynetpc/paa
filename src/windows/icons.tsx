@@ -175,3 +175,29 @@ export function IconStop({ className = "h-4 w-4" }: IconProps) {
     </svg>
   );
 }
+
+export function IconMic({ className = "h-4 w-4" }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="6" y="1.75" width="4" height="7.5" rx="2" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M4.25 7.25a3.75 3.75 0 0 0 7.5 0" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M8 11v2.25" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function IconPause({ className = "h-4 w-4" }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M5.25 3.5v9M10.75 3.5v9" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function IconPlay({ className = "h-4 w-4" }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M5.5 3.75v8.5L12.25 8 5.5 3.75Z" fill="currentColor" />
+    </svg>
+  );
+}

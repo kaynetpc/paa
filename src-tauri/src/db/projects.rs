@@ -170,7 +170,9 @@ fn clean_name(name: &str) -> Result<String, AppError> {
     let name = name.trim();
     if name.is_empty()
         || name.chars().count() > NAME_LIMIT
-        || name.chars().any(|ch| ch.is_control() || ch == '/' || ch == '\\')
+        || name
+            .chars()
+            .any(|ch| ch.is_control() || ch == '/' || ch == '\\')
     {
         return Err(AppError::InvalidConfig);
     }

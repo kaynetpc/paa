@@ -11,10 +11,12 @@ export type Settings = {
   panelHeight: number | null;
   themeColors: string;
   newChatUseProfile: boolean;
+  wakeEnabled: boolean;
 };
 
 export type SettingsPatch = {
   appearance?: Appearance;
   themeColors?: string;
   newChatUseProfile?: boolean;
+  wakeEnabled?: boolean;
 };

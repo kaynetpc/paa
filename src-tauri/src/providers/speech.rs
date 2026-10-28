@@ -1,11 +1,19 @@
 use crate::error::AppError;
 
-pub(crate) fn audio_form(boundary: &str, model: &str, filename: &str, mime: &str, audio: &[u8]) -> Vec<u8> {
+pub(crate) fn audio_form(
+    boundary: &str,
+    model: &str,
+    filename: &str,
+    mime: &str,
+    audio: &[u8],
+) -> Vec<u8> {
     let mime = mime.split(';').next().unwrap_or("audio/webm").trim();
     let mut body = Vec::new();
     body.extend(
-        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n{model}\r\n")
-            .into_bytes(),
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n{model}\r\n"
+        )
+        .into_bytes(),
     );
     body.extend(
         format!(
@@ -48,7 +56,13 @@ mod tests {
     #[test]
     fn the_form_carries_the_clip_and_names_no_file_path() {
         let audio = b"RIFF-CLIP-MARKER";
-        let body = audio_form("bound", "whisper-1", "clip.webm", "audio/webm;codecs=opus", audio);
+        let body = audio_form(
+            "bound",
+            "whisper-1",
+            "clip.webm",
+            "audio/webm;codecs=opus",
+            audio,
+        );
         let text = String::from_utf8(body.clone()).unwrap();
         assert!(text.contains("name=\"model\""));
         assert!(text.contains("whisper-1"));
@@ -61,7 +75,10 @@ mod tests {
 
     #[test]
     fn a_transcript_is_trimmed_and_a_bad_body_is_refused() {
-        assert_eq!(parse_transcript("{\"text\":\"  hello there  \"}").unwrap(), "hello there");
+        assert_eq!(
+            parse_transcript("{\"text\":\"  hello there  \"}").unwrap(),
+            "hello there"
+        );
         assert!(parse_transcript("nope").is_err());
     }
 }

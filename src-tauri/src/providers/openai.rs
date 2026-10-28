@@ -118,9 +118,10 @@ impl OpenAiProvider {
         let body = audio_form("paaSpeechBoundary", model, filename_for(mime), mime, audio);
         let mut authorization = format!("Bearer {key}");
         let url = format!("{}/audio/transcriptions", self.root);
-        let request = self
-            .authorize(self.agent.post(&url), &authorization)
-            .set("Content-Type", "multipart/form-data; boundary=paaSpeechBoundary");
+        let request = self.authorize(self.agent.post(&url), &authorization).set(
+            "Content-Type",
+            "multipart/form-data; boundary=paaSpeechBoundary",
+        );
         let result = request.send_bytes(&body);
         authorization.zeroize();
         match result {
@@ -689,7 +690,10 @@ data: [DONE]\n\n";
         assert_eq!(error, AppError::SpeechUnsupported);
     }
 
-    fn serve_capture(status: u16, body: &str) -> (String, std::sync::Arc<std::sync::Mutex<Vec<u8>>>) {
+    fn serve_capture(
+        status: u16,
+        body: &str,
+    ) -> (String, std::sync::Arc<std::sync::Mutex<Vec<u8>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));

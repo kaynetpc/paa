@@ -26,7 +26,10 @@ pub fn speech_transcribe(
     let db = gate.wait()?;
     let conversation = db.get_conversation(&conversation_id)?;
     let provider = registry.get(&conversation.provider_id)?;
-    let Some(key) = secrets.store().get(&crate::catalog::account(provider.id()))? else {
+    let Some(key) = secrets
+        .store()
+        .get(&crate::catalog::account(provider.id()))?
+    else {
         crate::security::record("speech credential is missing from the credential store");
         return Err(AppError::InvalidKey);
     };

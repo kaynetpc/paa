@@ -28,6 +28,7 @@ pub struct Settings {
     pub panel_height: Option<f64>,
     pub theme_colors: String,
     pub new_chat_use_profile: bool,
+    pub wake_enabled: bool,
 }
 
 impl Default for Settings {
@@ -43,6 +44,7 @@ impl Default for Settings {
             panel_height: None,
             theme_colors: "{}".to_string(),
             new_chat_use_profile: true,
+            wake_enabled: false,
         }
     }
 }
@@ -60,6 +62,7 @@ pub struct SettingsPatch {
     pub panel_height: Option<f64>,
     pub theme_colors: Option<String>,
     pub new_chat_use_profile: Option<bool>,
+    pub wake_enabled: Option<bool>,
 }
 
 impl Database {
@@ -145,6 +148,9 @@ impl Database {
                     if value { "true" } else { "false" },
                 )?;
             }
+            if let Some(value) = patch.wake_enabled {
+                set_key(&tx, "wake_enabled", if value { "true" } else { "false" })?;
+            }
             tx.commit().map_err(db_err)?;
         }
         self.settings()
@@ -211,6 +217,11 @@ fn apply_known(settings: &mut Settings, key: &str, value: &str) {
         "new_chat_use_profile" => {
             if let Some(value) = parse_bool(value) {
                 settings.new_chat_use_profile = value;
+            }
+        }
+        "wake_enabled" => {
+            if let Some(value) = parse_bool(value) {
+                settings.wake_enabled = value;
             }
         }
         _ => {}
@@ -468,5 +479,21 @@ mod tests {
         assert!(!updated.new_chat_use_profile);
         temp.reopen();
         assert!(!temp.db().settings().unwrap().new_chat_use_profile);
+    }
+
+    #[test]
+    fn wake_listening_stays_off_until_it_is_turned_on() {
+        let mut temp = TempDb::open();
+        assert!(!temp.db().settings().unwrap().wake_enabled);
+        let updated = temp
+            .db()
+            .update_settings(&SettingsPatch {
+                wake_enabled: Some(true),
+                ..SettingsPatch::default()
+            })
+            .unwrap();
+        assert!(updated.wake_enabled);
+        temp.reopen();
+        assert!(temp.db().settings().unwrap().wake_enabled);
     }
 }

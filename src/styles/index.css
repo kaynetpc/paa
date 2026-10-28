@@ -473,6 +473,29 @@ button.paa-chip:disabled {
   background: var(--paa-text-disabled);
 }
 
+.paa-live {
+  background: var(--paa-danger);
+  animation: paa-pulse 1.2s ease-in-out infinite;
+}
+
+.paa-icon-btn.paa-talk {
+  background: var(--paa-accent);
+  color: var(--paa-on-accent);
+}
+
+.paa-icon-btn.paa-talk:hover:not(:disabled) {
+  background: var(--paa-accent-hover);
+}
+
+.paa-icon-btn.paa-talk:active:not(:disabled) {
+  background: var(--paa-accent-pressed);
+}
+
+.paa-icon-btn.paa-talk:disabled {
+  background: var(--paa-bg-raised);
+  color: var(--paa-text-disabled);
+}
+
 .paa-row-actions,
 .paa-message-actions {
   opacity: 0;
@@ -655,7 +678,8 @@ button.paa-chip:disabled {
     border: 1px solid ButtonText;
   }
 
-  .paa-btn-primary {
+  .paa-btn-primary,
+  .paa-icon-btn.paa-talk {
     background: Highlight;
     color: HighlightText;
   }

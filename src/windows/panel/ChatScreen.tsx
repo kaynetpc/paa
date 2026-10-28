@@ -1,5 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { errorHeadline, errorMessage, errorOffersRetry, messageError } from "../../lib/error-message";
 import {
   bytesToBase64,
@@ -9,6 +9,8 @@ import {
   systemSpeaker,
   utteranceToSend,
 } from "../../lib/speech";
+import { clockMs, nextCapture, rootMeanSquare, startCapture } from "../../lib/wake";
+import { wakeResume, wakeSuspend } from "../../lib/tauri/wake";
 import {
   chatCancel,
   chatSend,
@@ -37,7 +39,7 @@ import { Field } from "../../ui/Field";
 import { IconButton } from "../../ui/IconButton";
 import { Listbox } from "../../ui/Listbox";
 import { Switch } from "../../ui/Switch";
-import { IconLock, IconPencil, IconSend, IconStop } from "../icons";
+import { IconLock, IconMic, IconPause, IconPencil, IconPlay, IconSend, IconStop } from "../icons";
 import { field, hint } from "./controls";
 import { ProjectControl } from "./ProjectControl";
 import { MarkdownView } from "./MarkdownView";
@@ -56,6 +58,15 @@ type TalkSession = {
   chunks: Blob[];
   discard: boolean;
   stopping: boolean;
+  paused: boolean;
+  pausedAt: number | null;
+  budgetMs: number;
+  mark: number;
+  capTimer: number | null;
+  shiftClock: (delta: number) => void;
+  wake: boolean;
+  generation: number;
+  release: () => void;
 };
 
 type ChatScreenProps = {
@@ -67,6 +78,7 @@ type ChatScreenProps = {
   onProvider: (providerId: string, model: string) => void;
   onUseProfile: (useProfile: boolean) => void;
   onProject: (conversation: Conversation) => void;
+  wakeToken?: number;
 };
 
 const CONSOLE_URL: Record<string, string> = {
@@ -82,6 +94,7 @@ export function ChatScreen({
   onProvider,
   onUseProfile,
   onProject,
+  wakeToken = 0,
 }: ChatScreenProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [changes, setChanges] = useState<ModelChange[]>([]);
@@ -116,7 +129,9 @@ export function ChatScreen({
   const voiceReply = useRef(false);
   const spoken = useRef("");
   const [listening, setListening] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
 
   useEffect(() => {
     onStreaming?.(streaming);
@@ -182,7 +197,11 @@ export function ChatScreen({
       }),
       listen("chat://done", () => {
         if (voiceReply.current) {
-          speakReply(spoken.current, systemSpeaker());
+          const started = speakReply(
+            spoken.current,
+            systemSpeaker(() => setSpeaking(false)),
+          );
+          setSpeaking(started);
           voiceReply.current = false;
           spoken.current = "";
         }
@@ -191,12 +210,14 @@ export function ChatScreen({
       listen("chat://error", () => {
         voiceReply.current = false;
         spoken.current = "";
+        setSpeaking(false);
         stopSpeech(systemSpeaker());
         reload();
       }),
       listen("chat://cancelled", () => {
         voiceReply.current = false;
         spoken.current = "";
+        setSpeaking(false);
         stopSpeech(systemSpeaker());
         reload();
       }),
@@ -318,7 +339,15 @@ export function ChatScreen({
     }
   }
 
+  function silence() {
+    voiceReply.current = false;
+    spoken.current = "";
+    setSpeaking(false);
+    stopSpeech(systemSpeaker());
+  }
+
   function send() {
+    silence();
     stickRef.current = true;
     setShowJump(false);
     void sendText(draft, true);
@@ -473,9 +502,7 @@ export function ChatScreen({
       talkRef.current.discard = true;
     }
     endTalk();
-    stopSpeech(systemSpeaker());
-    voiceReply.current = false;
-    spoken.current = "";
+    silence();
     try {
       await chatCancel(conversation.id);
     } catch (cause) {
@@ -483,7 +510,73 @@ export function ChatScreen({
     }
   }
 
-  async function beginTalk(event: PointerEvent<HTMLButtonElement>) {
+  function armCap(session: TalkSession) {
+    if (session.capTimer !== null) {
+      window.clearTimeout(session.capTimer);
+    }
+    session.capTimer = window.setTimeout(() => {
+      if (talkGeneration.current === session.generation && !session.paused) {
+        endTalk();
+      }
+    }, Math.max(session.budgetMs, 0));
+  }
+
+  function pauseTalk() {
+    const session = talkRef.current;
+    if (!session || session.stopping || session.paused) {
+      return;
+    }
+    if (session.recorder.state === "recording") {
+      try {
+        session.recorder.pause();
+      } catch {
+        return;
+      }
+    }
+    const now = clockMs();
+    session.budgetMs = Math.max(0, session.budgetMs - (now - session.mark));
+    session.paused = true;
+    session.pausedAt = now;
+    if (session.capTimer !== null) {
+      window.clearTimeout(session.capTimer);
+      session.capTimer = null;
+    }
+    setPaused(true);
+  }
+
+  function resumeTalk() {
+    const session = talkRef.current;
+    if (!session || session.stopping || !session.paused) {
+      return;
+    }
+    if (session.recorder.state === "paused") {
+      try {
+        session.recorder.resume();
+      } catch {
+        return;
+      }
+    }
+    const now = clockMs();
+    if (session.pausedAt !== null) {
+      session.shiftClock(now - session.pausedAt);
+    }
+    session.pausedAt = null;
+    session.paused = false;
+    session.mark = now;
+    armCap(session);
+    setPaused(false);
+  }
+
+  function cancelTalk() {
+    discardRef.current = true;
+    if (talkRef.current) {
+      talkRef.current.discard = true;
+    }
+    setPaused(false);
+    endTalk();
+  }
+
+  async function beginTalk() {
     if (listening || transcribing || streaming || pending) {
       return;
     }
@@ -491,7 +584,63 @@ export function ChatScreen({
       setError("Switch to OpenAI or Groq to use the microphone.");
       return;
     }
-    event.currentTarget.setPointerCapture(event.pointerId);
+    silence();
+    discardRef.current = false;
+    setPaused(false);
+    const generation = talkGeneration.current + 1;
+    talkGeneration.current = generation;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (discardRef.current || talkGeneration.current !== generation) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      const now = clockMs();
+      const recorder = new MediaRecorder(stream);
+      const session: TalkSession = {
+        stream,
+        recorder,
+        chunks: [],
+        discard: false,
+        stopping: false,
+        paused: false,
+        pausedAt: null,
+        budgetMs: 60_000,
+        mark: now,
+        capTimer: null,
+        shiftClock: () => undefined,
+        wake: false,
+        generation,
+        release: () => undefined,
+      };
+      recorder.ondataavailable = (item) => {
+        if (item.data.size > 0) {
+          session.chunks.push(item.data);
+        }
+      };
+      recorder.start(250);
+      talkRef.current = session;
+      setListening(true);
+      armCap(session);
+      void wakeSuspend();
+    } catch {
+      setError("The microphone is not available.");
+    }
+  }
+
+  async function beginAutoTalk() {
+    if (listening) {
+      return;
+    }
+    if (transcribing || streaming || pending) {
+      void wakeResume();
+      return;
+    }
+    if (!canTranscribe(conversation.providerId)) {
+      setError("Switch to OpenAI or Groq to use the microphone.");
+      void wakeResume();
+      return;
+    }
     discardRef.current = false;
     const generation = talkGeneration.current + 1;
     talkGeneration.current = generation;
@@ -502,13 +651,57 @@ export function ChatScreen({
         return;
       }
       const recorder = new MediaRecorder(stream);
+      const audio = new AudioContext();
+      const source = audio.createMediaStreamSource(stream);
+      const analyser = audio.createAnalyser();
+      analyser.fftSize = 2048;
+      source.connect(analyser);
+      const samples = new Float32Array(analyser.fftSize);
+      const clock = { capture: startCapture(0), clocked: false };
+      const now = clockMs();
       const session: TalkSession = {
         stream,
         recorder,
         chunks: [],
         discard: false,
         stopping: false,
+        paused: false,
+        pausedAt: null,
+        budgetMs: 60_000,
+        mark: now,
+        capTimer: null,
+        shiftClock: (delta) => {
+          clock.capture.startedAt += delta;
+          if (clock.capture.speechAt !== null) {
+            clock.capture.speechAt += delta;
+          }
+          if (clock.capture.quietSince !== null) {
+            clock.capture.quietSince += delta;
+          }
+        },
+        wake: true,
+        generation,
+        release: () => {
+          window.clearInterval(timer);
+          void audio.close();
+        },
       };
+      const timer = window.setInterval(() => {
+        if (talkGeneration.current !== generation || session.paused || session.stopping) {
+          return;
+        }
+        const tick = clockMs();
+        if (!clock.clocked) {
+          clock.capture = startCapture(tick);
+          clock.clocked = true;
+        }
+        analyser.getFloatTimeDomainData(samples);
+        const next = nextCapture(clock.capture, rootMeanSquare(samples), tick);
+        clock.capture = next.state;
+        if (next.stop) {
+          endTalk();
+        }
+      }, 100);
       recorder.ondataavailable = (item) => {
         if (item.data.size > 0) {
           session.chunks.push(item.data);
@@ -517,13 +710,12 @@ export function ChatScreen({
       recorder.start(250);
       talkRef.current = session;
       setListening(true);
-      window.setTimeout(() => {
-        if (talkGeneration.current === generation) {
-          endTalk();
-        }
-      }, 60_000);
+      setPaused(false);
+      armCap(session);
+      void wakeSuspend();
     } catch {
       setError("The microphone is not available.");
+      void wakeResume();
     }
   }
 
@@ -533,12 +725,28 @@ export function ChatScreen({
       return;
     }
     session.stopping = true;
+    if (session.capTimer !== null) {
+      window.clearTimeout(session.capTimer);
+      session.capTimer = null;
+    }
     setListening(false);
+    setPaused(false);
+    let finished = false;
     const finish = () => {
+      if (finished) {
+        return;
+      }
+      finished = true;
+      session.release();
       session.stream.getTracks().forEach((track) => track.stop());
       if (talkRef.current === session) {
         talkRef.current = null;
       }
+      window.setTimeout(() => {
+        if (talkGeneration.current === session.generation) {
+          void wakeResume();
+        }
+      }, 80);
       if (session.discard || discardRef.current) {
         return;
       }
@@ -548,10 +756,34 @@ export function ChatScreen({
     session.recorder.onstop = finish;
     if (session.recorder.state === "inactive") {
       finish();
-    } else {
+      return;
+    }
+    try {
       session.recorder.stop();
+    } catch {
+      finish();
     }
   }
+
+  const beginAutoTalkRef = useRef(beginAutoTalk);
+  const endTalkRef = useRef(endTalk);
+  useEffect(() => {
+    beginAutoTalkRef.current = beginAutoTalk;
+    endTalkRef.current = endTalk;
+  });
+  useEffect(() => {
+    if (wakeToken === 0) {
+      return;
+    }
+    void beginAutoTalkRef.current();
+    return () => {
+      discardRef.current = true;
+      if (talkRef.current) {
+        talkRef.current.discard = true;
+      }
+      endTalkRef.current();
+    };
+  }, [wakeToken]);
 
   async function sendUtterance(blob: Blob) {
     setTranscribing(true);
@@ -808,53 +1040,76 @@ export function ChatScreen({
           void send();
         }}
       >
-        <Field
-          label="Message"
-          hideLabel
-          multiline
-          shellClassName="min-w-0 flex-1"
-          className="max-h-36 min-h-16 resize-none"
-          value={draft}
-          placeholder="Message"
-          disabled={streaming || pending}
-          onChange={(event) => {
-            setDraft(event.target.value);
-            const box = event.currentTarget;
-            box.style.height = "auto";
-            box.style.height = `${Math.min(box.scrollHeight, 144)}px`;
-          }}
-          onKeyDown={onKeyDown}
-        />
         {listening ? (
-          <Button onClick={() => endTalk()}>Done</Button>
-        ) : streaming || transcribing ? (
-          <Button variant="secondary" onClick={() => void stop()}>
-            <IconStop />
-            Stop
-          </Button>
-        ) : (
-          <>
-            <Button
-              variant="secondary"
-              disabled={pending || !hasKey}
-              onPointerDown={(event) => void beginTalk(event)}
-            >
-              Hold to talk
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2" role="group" aria-label={paused ? "Paused" : "Listening"}>
+            <span className={paused ? "paa-dot paa-dot-off" : "paa-dot paa-live"} aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate text-sm font-medium">{paused ? "Paused" : "Listening"}</span>
+            <Button variant="secondary" onClick={paused ? resumeTalk : pauseTalk}>
+              {paused ? <IconPlay /> : <IconPause />}
+              {paused ? "Resume" : "Pause"}
             </Button>
-            <Button type="submit" disabled={pending || draft.trim() === ""}>
+            <Button variant="quiet" onClick={cancelTalk}>
+              Cancel
+            </Button>
+            <Button onClick={() => endTalk()}>
               <IconSend />
               Send
             </Button>
+          </div>
+        ) : (
+          <>
+            <Field
+              label="Message"
+              hideLabel
+              multiline
+              shellClassName="min-w-0 flex-1"
+              className="max-h-36 min-h-16 resize-none"
+              value={draft}
+              placeholder="Message"
+              disabled={streaming || pending}
+              onChange={(event) => {
+                setDraft(event.target.value);
+                const box = event.currentTarget;
+                box.style.height = "auto";
+                box.style.height = `${Math.min(box.scrollHeight, 144)}px`;
+              }}
+              onKeyDown={onKeyDown}
+            />
+            {streaming || transcribing || speaking ? (
+              <Button variant="secondary" onClick={() => void stop()}>
+                <IconStop />
+                Stop
+              </Button>
+            ) : (
+              <>
+                <IconButton
+                  label="Talk"
+                  className="paa-talk"
+                  disabled={pending || !hasKey}
+                  onClick={() => void beginTalk()}
+                >
+                  <IconMic />
+                </IconButton>
+                <Button type="submit" disabled={pending || draft.trim() === ""}>
+                  <IconSend />
+                  Send
+                </Button>
+              </>
+            )}
           </>
         )}
       </form>
       <p className="paa-meta mx-auto flex w-full max-w-[720px] flex-wrap items-center gap-x-2 gap-y-1 px-4 pb-3">
         <span>
           {listening
-            ? "Listening. Click Done when you finish."
+            ? paused
+              ? "Paused. Resume continues this clip. Cancel drops it. Send transcribes it."
+              : "Listening. Pause holds this clip. Cancel drops it. Send transcribes it."
             : transcribing
               ? "Transcribing…"
-              : "Enter to send. Shift+Enter for a new line."}
+              : speaking
+                ? "Speaking. Stop silences PAA."
+                : "Enter to send. Shift+Enter for a new line."}
         </span>
         <span className="inline-flex items-center gap-1" title="Sent when you press Send.">
           <IconLock />

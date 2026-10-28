@@ -25,11 +25,11 @@ test("audio bytes become base64 and stop cancels speech", () => {
       cancelled += 1;
     },
   };
-  speakReply("  Hello there  ", speaker);
+  expect(speakReply("  Hello there  ", speaker)).toBe(true);
   expect(spoken).toEqual(["Hello there"]);
   expect(cancelled).toBe(1);
   stopSpeech(speaker);
   expect(cancelled).toBe(2);
-  speakReply("   ", speaker);
+  expect(speakReply("   ", speaker)).toBe(false);
   expect(spoken).toEqual(["Hello there"]);
 });

@@ -645,8 +645,14 @@ mod tests {
         assert_eq!(user.content, "What is in the notes?");
         assert!(!user.content.contains("PROJECT-MARKER-ALPHA"));
         let seen = script.seen.lock().unwrap().clone();
-        assert!(seen.iter().any(|turn| turn.content.contains("PROJECT-MARKER-ALPHA")));
-        assert!(seen.iter().any(|turn| turn.content == "What is in the notes?"));
+        assert!(
+            seen.iter()
+                .any(|turn| turn.content.contains("PROJECT-MARKER-ALPHA"))
+        );
+        assert!(
+            seen.iter()
+                .any(|turn| turn.content == "What is in the notes?")
+        );
 
         temp.db().set_conversation_project(&chat.id, None).unwrap();
         let detached = std::sync::Arc::new(Script {
@@ -662,7 +668,10 @@ mod tests {
         .unwrap();
         let _ = wait_until_settled(temp.db(), &chat.id, &accepted.assistant_message_id);
         let seen = detached.seen.lock().unwrap().clone();
-        assert!(seen.iter().all(|turn| !turn.content.contains("PROJECT-MARKER-ALPHA")));
+        assert!(
+            seen.iter()
+                .all(|turn| !turn.content.contains("PROJECT-MARKER-ALPHA"))
+        );
 
         temp.db()
             .set_conversation_project(&chat.id, Some(&project.id))
