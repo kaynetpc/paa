@@ -87,16 +87,19 @@ export async function finishMeetingRecording(): Promise<void> {
   stream = null;
   recorder = null;
   chunks = [];
-  setPhase("off");
-  stopping = false;
+  setPhase("saving");
   try {
     await wakeResume();
   } catch {
     // The clip is already closed. Saving the transcript still matters.
   }
-  if (blob.size === 0) {
-    return;
+  try {
+    if (blob.size > 0) {
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      await finishMeeting(bytesToBase64(bytes), blob.type || "audio/webm");
+    }
+  } finally {
+    stopping = false;
+    setPhase("off");
   }
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  await finishMeeting(bytesToBase64(bytes), blob.type || "audio/webm");
 }

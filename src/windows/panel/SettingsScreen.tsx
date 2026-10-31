@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { errorMessage, messageError } from "../../lib/error-message";
 import { subscribeMeeting, startMeetingRecording, finishMeetingRecording } from "../../lib/meeting-session";
-import type { MeetingPhase } from "../../lib/meeting";
+import { meetingPreview, type MeetingPhase } from "../../lib/meeting";
+import { exactTime, relativeTime } from "../../lib/relative-time";
 import { deleteMeeting, listMeetings, type Meeting } from "../../lib/tauri/meetings";
 import { applyAppearance } from "../../lib/appearance";
 import { diagnosticsInfo, storageInfo } from "../../lib/tauri/ops";
@@ -21,6 +22,7 @@ import type { Appearance, Settings } from "../../types/settings";
 import type { StoredTheme } from "../../theme";
 import { Banner } from "../../ui/Banner";
 import { Button } from "../../ui/Button";
+import { IconButton } from "../../ui/IconButton";
 import { Field } from "../../ui/Field";
 import { Segmented } from "../../ui/Segmented";
 import { Switch } from "../../ui/Switch";
@@ -28,6 +30,7 @@ import { field, hint } from "./controls";
 import { ConfirmAction } from "./ConfirmAction";
 import { ClaudeKeyNote } from "./SetupScreen";
 import { ThemeBar } from "./ThemeBar";
+import { IconMic, IconStop, IconTrash } from "../icons";
 
 type SettingsScreenProps = {
   appearance: Appearance;
@@ -214,6 +217,8 @@ function MeetingSection({ providerId }: { providerId: string }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
 
   function reload() {
     listMeetings()
@@ -229,6 +234,11 @@ function MeetingSection({ providerId }: { providerId: string }) {
         reload();
       }
     });
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
   }, []);
 
   async function record() {
@@ -248,6 +258,7 @@ function MeetingSection({ providerId }: { providerId: string }) {
     setBusy(true);
     try {
       await finishMeetingRecording();
+      reload();
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -261,6 +272,9 @@ function MeetingSection({ providerId }: { providerId: string }) {
     try {
       await deleteMeeting(id);
       setPendingDelete(null);
+      if (openId === id) {
+        setOpenId(null);
+      }
       reload();
     } catch (cause) {
       setError(errorMessage(cause));
@@ -270,43 +284,84 @@ function MeetingSection({ providerId }: { providerId: string }) {
   }
 
   return (
-    <section className="paa-card flex flex-col gap-2">
-      <h3 className="text-sm font-medium">Meetings</h3>
+    <section className="paa-card flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-medium">Meetings</h3>
+        {phase === "off" ? (
+          <Button variant="secondary" disabled={busy} onClick={() => void record()}>
+            <IconMic />
+            Record
+          </Button>
+        ) : (
+          <Button variant="secondary" disabled={busy || phase === "saving"} onClick={() => void stop()}>
+            <IconStop />
+            Stop
+          </Button>
+        )}
+      </div>
       <p className={hint}>
         Recording stays off until you press Record. The transcript stays on this computer. The audio clip is not kept.
       </p>
-      {phase === "recording" ? (
-        <Button variant="secondary" className="self-start" disabled={busy} onClick={() => void stop()}>
-          Stop
-        </Button>
-      ) : (
-        <Button variant="secondary" className="self-start" disabled={busy} onClick={() => void record()}>
-          Record
-        </Button>
+      {phase !== "off" && (
+        <div className="flex items-center gap-2">
+          <span className="paa-dot paa-live" aria-hidden="true" />
+          <p className="text-sm font-medium">
+            {phase === "saving" ? "Saving the transcript" : "Recording a meeting"}
+          </p>
+        </div>
       )}
       {error && <p className="text-sm text-neutral-500">{error}</p>}
+      {meetings.length === 0 && phase === "off" && <p className={hint}>No meeting notes yet.</p>}
       <ul className="flex flex-col gap-2">
-        {meetings.map((meeting) => (
-          <li key={meeting.id} className="rounded-md border border-neutral-200 px-3 py-2">
-            {pendingDelete === meeting.id ? (
-              <ConfirmAction
-                message="Delete this transcript?"
-                confirmLabel="Delete"
-                danger
-                busy={busy}
-                onConfirm={() => void remove(meeting.id)}
-                onCancel={() => setPendingDelete(null)}
-              />
-            ) : (
-              <>
-                <p className="whitespace-pre-wrap text-sm">{meeting.transcript}</p>
-                <Button variant="quiet" className="mt-2" onClick={() => setPendingDelete(meeting.id)}>
-                  Delete
-                </Button>
-              </>
-            )}
-          </li>
-        ))}
+        {meetings.map((meeting) => {
+          const preview = meetingPreview(meeting.transcript);
+          const open = openId === meeting.id;
+          return (
+            <li key={meeting.id} className="rounded-lg border border-neutral-200 px-3 py-2">
+              {pendingDelete === meeting.id ? (
+                <ConfirmAction
+                  message="Delete this transcript?"
+                  confirmLabel="Delete"
+                  danger
+                  busy={busy}
+                  onConfirm={() => void remove(meeting.id)}
+                  onCancel={() => setPendingDelete(null)}
+                />
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <time
+                      className={hint}
+                      dateTime={meeting.createdAt}
+                      title={exactTime(meeting.createdAt)}
+                    >
+                      {relativeTime(meeting.createdAt, now)}
+                    </time>
+                    <IconButton
+                      label="Delete transcript"
+                      variant="danger"
+                      onClick={() => setPendingDelete(meeting.id)}
+                    >
+                      <IconTrash />
+                    </IconButton>
+                  </div>
+                  <p className={open ? "mt-1 whitespace-pre-wrap text-sm" : "mt-1 truncate text-sm"}>
+                    {open ? meeting.transcript : preview.text}
+                  </p>
+                  {preview.truncated && (
+                    <Button
+                      variant="quiet"
+                      className="mt-1"
+                      onClick={() => setOpenId(open ? null : meeting.id)}
+                    >
+                      {open ? "Hide" : "Show"}
+                    </Button>
+                  )}
+                </>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

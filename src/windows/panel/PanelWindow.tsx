@@ -330,9 +330,11 @@ export function PanelWindow() {
         <div className="flex min-w-0 items-center gap-2 border-b border-neutral-200 px-3 py-1.5">
           <span className="paa-dot paa-live" aria-hidden="true" />
           <p className="paa-meta min-w-0 flex-1 truncate">{meetingLabel}</p>
-          <Button variant="secondary" onClick={() => void stopMeeting()}>
-            Stop
-          </Button>
+          {meetingPhase === "recording" && (
+            <Button variant="secondary" onClick={() => void stopMeeting()}>
+              Stop
+            </Button>
+          )}
         </div>
       )}
       {meetingError && (

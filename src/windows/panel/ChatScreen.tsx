@@ -1130,19 +1130,33 @@ export function ChatScreen({
       {draftNotice && <p className={`${hint} mx-auto w-full max-w-[720px] px-4`}>{draftNotice}</p>}
       {screenAsk && (
         <div className="mx-auto mb-2 w-full max-w-[720px] px-4">
-          <ConfirmInline
-            message="Capture the screen once for this question?"
-            confirmLabel="Capture once"
-            onConfirm={() => {
-              const text = screenAsk;
-              setScreenAsk(null);
-              void sendText(text, false, true);
-            }}
-            onCancel={() => {
-              setDraft(screenAsk);
-              setScreenAsk(null);
-            }}
-          />
+          <div className="rounded-lg border border-neutral-200 px-3 py-2">
+            <p className="text-sm font-medium">Capture the screen once?</p>
+            <p className="mt-1 line-clamp-3 text-sm">{screenAsk}</p>
+            <p className={`${hint} mt-1`}>
+              This screenshot goes with this question only. The next message does not include it.
+            </p>
+            <div className="mt-2 flex gap-2">
+              <Button
+                onClick={() => {
+                  const text = screenAsk;
+                  setScreenAsk(null);
+                  void sendText(text, false, true);
+                }}
+              >
+                Capture once
+              </Button>
+              <Button
+                variant="quiet"
+                onClick={() => {
+                  setDraft(screenAsk);
+                  setScreenAsk(null);
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
         </div>
       )}
       <form
