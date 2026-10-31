@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { applyAppearance } from "../../lib/appearance";
 import { errorMessage } from "../../lib/error-message";
+import { recordingLabel, type MeetingPhase } from "../../lib/meeting";
+import { finishMeetingRecording, subscribeMeeting } from "../../lib/meeting-session";
 import { listeningLabel, type WakeStatus } from "../../lib/wake";
 import {
   createConversation,
@@ -18,7 +20,6 @@ import { defaultStoredTheme, parseStoredTheme, type StoredTheme } from "../../th
 import type { Conversation } from "../../types/conversation";
 import type { Appearance } from "../../types/settings";
 import { Button } from "../../ui/Button";
-import { Chip } from "../../ui/Chip";
 import { EmptyState } from "../../ui/EmptyState";
 import { Field } from "../../ui/Field";
 import { IconButton } from "../../ui/IconButton";
@@ -47,6 +48,8 @@ export function PanelWindow() {
     pending: false,
   });
   const [wakeError, setWakeError] = useState("");
+  const [meetingPhase, setMeetingPhase] = useState<MeetingPhase>("off");
+  const [meetingError, setMeetingError] = useState("");
   const [wakeToken, setWakeToken] = useState(0);
   const [profileReturn, setProfileReturn] = useState<"home" | "settings">("home");
   const [themeColors, setThemeColors] = useState<StoredTheme>(defaultStoredTheme);
@@ -61,6 +64,8 @@ export function PanelWindow() {
   useEffect(() => {
     confirmQuitRef.current = confirmQuit;
   }, [confirmQuit]);
+
+  useEffect(() => subscribeMeeting(setMeetingPhase), []);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -246,6 +251,16 @@ export function PanelWindow() {
               : "PAA";
   const showBack = view === "settings" || view === "profile" || (view === "home" && chat !== null);
   const wakeLabel = listeningLabel(wake.phase, wake.phrase);
+  const meetingLabel = recordingLabel(meetingPhase);
+
+  async function stopMeeting() {
+    setMeetingError("");
+    try {
+      await finishMeetingRecording();
+    } catch (cause) {
+      setMeetingError(errorMessage(cause));
+    }
+  }
 
   function goBack() {
     if (view === "profile") {
@@ -278,7 +293,6 @@ export function PanelWindow() {
           )}
           <Mark className="h-6 w-6 shrink-0" />
           <h1 className="truncate">{screenTitle}</h1>
-          {wakeLabel && <Chip>{wakeLabel}</Chip>}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {view === "home" && (
@@ -306,6 +320,24 @@ export function PanelWindow() {
           />
         </div>
       </header>
+      {wakeLabel && (
+        <div className="flex min-w-0 items-center gap-2 border-b border-neutral-200 px-3 py-1.5">
+          <span className={wake.phase === "waiting" ? "paa-dot paa-live" : "paa-dot"} aria-hidden="true" />
+          <p className="paa-meta min-w-0 truncate">{wakeLabel}</p>
+        </div>
+      )}
+      {meetingLabel && (
+        <div className="flex min-w-0 items-center gap-2 border-b border-neutral-200 px-3 py-1.5">
+          <span className="paa-dot paa-live" aria-hidden="true" />
+          <p className="paa-meta min-w-0 flex-1 truncate">{meetingLabel}</p>
+          <Button variant="secondary" onClick={() => void stopMeeting()}>
+            Stop
+          </Button>
+        </div>
+      )}
+      {meetingError && (
+        <p className="border-b border-neutral-200 px-3 py-1.5 text-sm text-neutral-500">{meetingError}</p>
+      )}
       {confirmQuit && (
         <div className="border-b border-neutral-200 px-3 py-2">
           <ConfirmAction
@@ -466,7 +498,7 @@ function ConversationList({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex items-center gap-2 px-4 py-3">
+      <div className="flex min-w-0 items-center gap-2 px-3 py-3">
         <Field
           label="Filter chats"
           hideLabel
@@ -475,9 +507,11 @@ function ConversationList({
           placeholder="Filter titles"
           onChange={(event) => setQuery(event.target.value)}
         />
-        <Button onClick={() => void create()}>New</Button>
+        <Button className="shrink-0" onClick={() => void create()}>
+          New
+        </Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto px-3 pb-3">
+      <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pb-3">
         {status === "loading" && <p className="px-2 text-sm text-neutral-500">Loading conversations…</p>}
         {status === "error" && (
           <p className="px-2 text-sm text-neutral-500">Conversations are unavailable.</p>
@@ -506,7 +540,7 @@ function ConversationList({
                   }}
                 >
                   {group.items.map((item) => (
-                    <li key={item.id} className="paa-row rounded-lg px-2 py-1.5">
+                    <li key={item.id} className="paa-row relative rounded-lg px-2 py-1.5">
                       {pendingDelete === item.id ? (
                         <ConfirmAction
                           message={`Delete "${item.title}"? This cannot be undone.`}
@@ -519,31 +553,27 @@ function ConversationList({
                           onCancel={() => setPendingDelete(null)}
                         />
                       ) : (
-                        <div className="flex items-center gap-2">
+                        <>
                           <button
                             type="button"
                             data-chat-row=""
                             data-id={item.id}
-                            className="min-w-0 flex-1 rounded-md py-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"
+                            className="block w-full rounded-md py-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neutral-900"
                             onClick={() => onOpen(item)}
                           >
                             <span className="flex items-baseline justify-between gap-3">
-                              <span className="truncate text-sm font-medium">{item.title}</span>
+                              <span className="min-w-0 truncate text-sm font-medium">{item.title}</span>
                               <time
-                                className="paa-meta shrink-0"
+                                className="paa-meta paa-row-time shrink-0"
                                 dateTime={item.updatedAt}
                                 title={exactTime(item.updatedAt)}
                               >
                                 {relativeTime(item.updatedAt, now)}
                               </time>
                             </span>
-                            <span className="paa-meta mt-0.5 block truncate">
-                              {item.useProfile ? "Profile on" : "Profile off"}
-                              {item.projectName ? ` · ${item.projectName}` : ""}
-                              {item.model ? ` · ${providerLabel(item.providerId)} · ${item.model}` : ""}
-                            </span>
+                            <span className="paa-meta mt-0.5 block truncate pr-8">{chatMeta(item)}</span>
                           </button>
-                          <div className="paa-row-actions">
+                          <div className="paa-row-actions absolute top-1.5 right-1">
                             <IconButton
                               label={`Delete ${item.title}`}
                               variant="danger"
@@ -552,7 +582,7 @@ function ConversationList({
                               <IconTrash />
                             </IconButton>
                           </div>
-                        </div>
+                        </>
                       )}
                     </li>
                   ))}
@@ -569,6 +599,26 @@ function ConversationList({
       </div>
     </div>
   );
+}
+
+function chatMeta(item: Conversation): string {
+  const parts: string[] = [];
+  if (item.model) {
+    parts.push(providerLabel(item.providerId));
+    parts.push(shortModel(item.model));
+  }
+  if (item.projectName) {
+    parts.push(item.projectName);
+  }
+  if (!item.useProfile) {
+    parts.push("Profile off");
+  }
+  return parts.join(" · ");
+}
+
+function shortModel(model: string): string {
+  const slash = model.lastIndexOf("/");
+  return slash >= 0 ? model.slice(slash + 1) : model;
 }
 
 function listKeyTarget(event: { key: string; preventDefault: () => void; currentTarget: HTMLUListElement }): string | null {

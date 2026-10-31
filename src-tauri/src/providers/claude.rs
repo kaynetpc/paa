@@ -173,8 +173,9 @@ async fn read_stream(
         .build()
         .map_err(|_| AppError::Unexpected)?;
     let url = format!("{root}/v1/messages");
-    let payload =
-        serde_json::to_vec(&outbound_body(model, request)?).map_err(|_| AppError::Unexpected)?;
+    let payload = serde_json::to_vec(&outbound_body(model, request)?)
+        .map_err(|_| AppError::Unexpected)?;
+    let payload = super::vision::patch(payload, request.image.as_deref(), super::vision::attach_claude)?;
     let mut headers = HeaderMap::new();
     let mut api_key = HeaderValue::from_str(key).map_err(|_| AppError::InvalidConfig)?;
     api_key.set_sensitive(true);
@@ -805,6 +806,7 @@ data: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\
                 role: "user".to_string(),
                 content: "Hi".to_string(),
             }],
+            image: None,
         }
     }
 

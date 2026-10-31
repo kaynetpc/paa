@@ -27,6 +27,8 @@ pub enum AppError {
     SpeechUnsupported,
     #[error("Wake listening is not available on this computer.")]
     WakeUnavailable,
+    #[error("The screen could not be captured.")]
+    ScreenUnavailable,
     #[error("A response is already being generated.")]
     Busy,
     #[error("The local database request failed.")]
@@ -55,6 +57,7 @@ impl AppError {
             "PROJECT_UNAVAILABLE" => Self::ProjectUnavailable,
             "SPEECH_UNSUPPORTED" => Self::SpeechUnsupported,
             "WAKE_UNAVAILABLE" => Self::WakeUnavailable,
+            "SCREEN_UNAVAILABLE" => Self::ScreenUnavailable,
             "BUSY" => Self::Busy,
             "DATABASE" => Self::Database,
             "INTERRUPTED" => Self::Interrupted,
@@ -75,6 +78,7 @@ impl AppError {
             Self::ProjectUnavailable => "PROJECT_UNAVAILABLE",
             Self::SpeechUnsupported => "SPEECH_UNSUPPORTED",
             Self::WakeUnavailable => "WAKE_UNAVAILABLE",
+            Self::ScreenUnavailable => "SCREEN_UNAVAILABLE",
             Self::Busy => "BUSY",
             Self::Database => "DATABASE",
             Self::Interrupted => "INTERRUPTED",
@@ -100,7 +104,7 @@ impl Serialize for AppError {
 mod tests {
     use super::AppError;
 
-    const VARIANTS: [AppError; 14] = [
+    const VARIANTS: [AppError; 15] = [
         AppError::InvalidKey,
         AppError::ProviderUnavailable,
         AppError::Network,
@@ -110,6 +114,7 @@ mod tests {
         AppError::ProjectUnavailable,
         AppError::SpeechUnsupported,
         AppError::WakeUnavailable,
+        AppError::ScreenUnavailable,
         AppError::Busy,
         AppError::Database,
         AppError::Interrupted,
@@ -136,6 +141,7 @@ mod tests {
                 "PROJECT_UNAVAILABLE",
                 "SPEECH_UNSUPPORTED",
                 "WAKE_UNAVAILABLE",
+                "SCREEN_UNAVAILABLE",
                 "BUSY",
                 "DATABASE",
                 "INTERRUPTED",

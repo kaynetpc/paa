@@ -3,6 +3,7 @@ mod gemini;
 mod openai;
 mod service;
 mod speech;
+mod vision;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,6 +29,7 @@ pub struct ChatTurn {
 pub struct ChatRequest {
     pub model: String,
     pub messages: Vec<ChatTurn>,
+    pub image: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

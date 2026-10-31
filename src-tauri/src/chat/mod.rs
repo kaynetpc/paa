@@ -80,6 +80,15 @@ pub struct ChatAccepted {
 }
 
 pub fn send(ctx: ChatContext, conversation_id: &str, text: &str) -> Result<ChatAccepted, AppError> {
+    send_with_screen(ctx, conversation_id, text, None)
+}
+
+pub fn send_with_screen(
+    ctx: ChatContext,
+    conversation_id: &str,
+    text: &str,
+    image: Option<Vec<u8>>,
+) -> Result<ChatAccepted, AppError> {
     let text = text.trim();
     if text.is_empty() || text.chars().count() > TEXT_LIMIT {
         return Err(AppError::InvalidConfig);
@@ -144,6 +153,7 @@ pub fn send(ctx: ChatContext, conversation_id: &str, text: &str) -> Result<ChatA
         user_id: user.id.clone(),
         assistant_id: assistant.id.clone(),
         cancel,
+        image: image.filter(|bytes| !bytes.is_empty()),
     };
     if std::thread::Builder::new()
         .name("paa-chat".to_string())
@@ -187,6 +197,7 @@ struct Job {
     user_id: String,
     assistant_id: String,
     cancel: CancelToken,
+    image: Option<Vec<u8>>,
 }
 
 struct Slot {
@@ -239,7 +250,11 @@ fn stream_turn(job: &Job, sink: &mut EmittingSink) -> Result<Usage, AppError> {
     let preface = if crate::profile_source::wants_profile_update(&job.user_text) {
         Some(crate::profile_source::update_preface(&job.user_text))
     } else {
-        crate::draft::draft_kind(&job.user_text).map(crate::draft::draft_preface)
+        match crate::draft::draft_kind(&job.user_text) {
+            Some(kind) => Some(crate::draft::draft_preface(kind)),
+            None if job.image.is_some() => Some(crate::screen::SCREEN_NOTE.to_string()),
+            None => None,
+        }
     };
     let request = ChatRequest {
         model: job.model.clone(),
@@ -250,6 +265,7 @@ fn stream_turn(job: &Job, sink: &mut EmittingSink) -> Result<Usage, AppError> {
             project.as_deref(),
             preface.as_deref(),
         ),
+        image: job.image.clone(),
     };
     job.provider.stream_chat(&key, &request, sink, &job.cancel)
 }
@@ -353,7 +369,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
 
-    use super::{ChatContext, ChatEvents, ChatRuns, send};
+    use super::{ChatContext, ChatEvents, ChatRuns, send, send_with_screen};
     use crate::catalog;
     use crate::db::{Database, TempDb};
     use crate::error::AppError;
@@ -445,6 +461,12 @@ mod tests {
                 return Err(AppError::InvalidKey);
             }
             *self.seen.lock().expect("seen") = request.messages.clone();
+            if let Some(image) = &request.image {
+                self.seen.lock().expect("seen").push(ChatTurn {
+                    role: "image".to_string(),
+                    content: String::from_utf8_lossy(image).into_owned(),
+                });
+            }
             match &self.mode {
                 Mode::Fail(error) => Err(*error),
                 Mode::Words(words) => {
@@ -789,6 +811,48 @@ mod tests {
         assert!(seen.iter().all(|turn| !turn.content.contains("PROJECT-MARKER-DRAFT")));
         assert!(seen.iter().any(|turn| turn.content.contains("follow-up email")));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_screen_capture_is_sent_once_and_not_stored() {
+        let temp = TempDb::open();
+        let chat = conversation(&temp);
+        let marker = b"SCREEN-ONCE".to_vec();
+        let script = std::sync::Arc::new(Script {
+            seen: std::sync::Mutex::new(Vec::new()),
+            mode: Mode::Words(vec!["I see a window.".to_string()]),
+            started: AtomicBool::new(false),
+        });
+        let accepted = send_with_screen(
+            context(&temp, script.clone(), std::sync::Arc::new(Log::default())),
+            &chat.id,
+            "What is on my screen?",
+            Some(marker.clone()),
+        )
+        .unwrap();
+        let _ = wait_until_settled(temp.db(), &chat.id, &accepted.assistant_message_id);
+        let user = message(temp.db(), &chat.id, &accepted.user_message_id);
+        assert_eq!(user.content, "What is on my screen?");
+        assert!(!user.content.contains("SCREEN-ONCE"));
+        let seen = script.seen.lock().unwrap().clone();
+        assert!(seen.iter().any(|turn| turn.role == "image" && turn.content.contains("SCREEN-ONCE")));
+        assert!(seen.iter().any(|turn| turn.content.contains("one screenshot")));
+
+        let again = std::sync::Arc::new(Script {
+            seen: std::sync::Mutex::new(Vec::new()),
+            mode: Mode::Words(vec!["No capture.".to_string()]),
+            started: AtomicBool::new(false),
+        });
+        let accepted = send_with_screen(
+            context(&temp, again.clone(), std::sync::Arc::new(Log::default())),
+            &chat.id,
+            "What next?",
+            None,
+        )
+        .unwrap();
+        let _ = wait_until_settled(temp.db(), &chat.id, &accepted.assistant_message_id);
+        let seen = again.seen.lock().unwrap().clone();
+        assert!(seen.iter().all(|turn| turn.role != "image" && !turn.content.contains("SCREEN-ONCE")));
     }
 
     #[test]

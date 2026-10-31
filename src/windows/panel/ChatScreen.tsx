@@ -9,6 +9,7 @@ import {
   systemSpeaker,
   utteranceToSend,
 } from "../../lib/speech";
+import { wantsScreen } from "../../lib/screen";
 import { clockMs, nextCapture, rootMeanSquare, startCapture } from "../../lib/wake";
 import { wakeResume, wakeSuspend } from "../../lib/tauri/wake";
 import {
@@ -122,6 +123,7 @@ export function ChatScreen({
   const [draftCard, setDraftCard] = useState<DraftCard | null>(null);
   const [draftConfirm, setDraftConfirm] = useState<"save" | "send" | null>(null);
   const [draftNotice, setDraftNotice] = useState("");
+  const [screenAsk, setScreenAsk] = useState<string | null>(null);
   const [profileBusy, setProfileBusy] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(conversation.title);
@@ -324,15 +326,22 @@ export function ChatScreen({
     }
   }
 
-  async function sendText(text: string, clearDraft: boolean) {
+  async function sendText(text: string, clearDraft: boolean, captureScreen = false) {
     const body = text.trim();
     if (!body || streaming || pending) {
+      return;
+    }
+    if (wantsScreen(body) && !captureScreen) {
+      setScreenAsk(body);
+      if (clearDraft) {
+        setDraft("");
+      }
       return;
     }
     setPending(true);
     setError("");
     try {
-      const accepted = await chatSend(conversation.id, body);
+      const accepted = await chatSend(conversation.id, body, captureScreen);
       const stamp = new Date().toISOString();
       if (clearDraft) {
         setDraft("");
@@ -1119,6 +1128,23 @@ export function ChatScreen({
         </div>
       )}
       {draftNotice && <p className={`${hint} mx-auto w-full max-w-[720px] px-4`}>{draftNotice}</p>}
+      {screenAsk && (
+        <div className="mx-auto mb-2 w-full max-w-[720px] px-4">
+          <ConfirmInline
+            message="Capture the screen once for this question?"
+            confirmLabel="Capture once"
+            onConfirm={() => {
+              const text = screenAsk;
+              setScreenAsk(null);
+              void sendText(text, false, true);
+            }}
+            onCancel={() => {
+              setDraft(screenAsk);
+              setScreenAsk(null);
+            }}
+          />
+        </div>
+      )}
       <form
         className="mx-auto flex w-full max-w-[720px] items-end gap-2 border-t border-neutral-200 px-4 py-3"
         onSubmit={(event) => {

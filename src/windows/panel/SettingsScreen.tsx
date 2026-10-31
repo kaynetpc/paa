@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
-import { applyAppearance } from "../../lib/appearance";
 import { errorMessage, messageError } from "../../lib/error-message";
+import { subscribeMeeting, startMeetingRecording, finishMeetingRecording } from "../../lib/meeting-session";
+import type { MeetingPhase } from "../../lib/meeting";
+import { deleteMeeting, listMeetings, type Meeting } from "../../lib/tauri/meetings";
+import { applyAppearance } from "../../lib/appearance";
 import { diagnosticsInfo, storageInfo } from "../../lib/tauri/ops";
 import {
   listProviderModels,
@@ -132,6 +135,7 @@ export function SettingsScreen({
               error={wakeError}
               onEnabled={onWakeEnabled}
             />
+            <MeetingSection providerId={loaded.settings.activeProvider} />
             <ProviderSection
               provider={loaded.provider}
               activeProviderId={loaded.settings.activeProvider}
@@ -200,6 +204,110 @@ function VoiceSection({
         onChange={onEnabled}
       />
       {error && <p className="text-sm text-neutral-500">{error}</p>}
+    </section>
+  );
+}
+
+function MeetingSection({ providerId }: { providerId: string }) {
+  const [phase, setPhase] = useState<MeetingPhase>("off");
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+
+  function reload() {
+    listMeetings()
+      .then(setMeetings)
+      .catch((cause: unknown) => setError(errorMessage(cause)));
+  }
+
+  useEffect(() => {
+    reload();
+    return subscribeMeeting((next) => {
+      setPhase(next);
+      if (next === "off") {
+        reload();
+      }
+    });
+  }, []);
+
+  async function record() {
+    setError("");
+    setBusy(true);
+    try {
+      await startMeetingRecording(providerId);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function stop() {
+    setError("");
+    setBusy(true);
+    try {
+      await finishMeetingRecording();
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove(id: string) {
+    setError("");
+    setBusy(true);
+    try {
+      await deleteMeeting(id);
+      setPendingDelete(null);
+      reload();
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="paa-card flex flex-col gap-2">
+      <h3 className="text-sm font-medium">Meetings</h3>
+      <p className={hint}>
+        Recording stays off until you press Record. The transcript stays on this computer. The audio clip is not kept.
+      </p>
+      {phase === "recording" ? (
+        <Button variant="secondary" className="self-start" disabled={busy} onClick={() => void stop()}>
+          Stop
+        </Button>
+      ) : (
+        <Button variant="secondary" className="self-start" disabled={busy} onClick={() => void record()}>
+          Record
+        </Button>
+      )}
+      {error && <p className="text-sm text-neutral-500">{error}</p>}
+      <ul className="flex flex-col gap-2">
+        {meetings.map((meeting) => (
+          <li key={meeting.id} className="rounded-md border border-neutral-200 px-3 py-2">
+            {pendingDelete === meeting.id ? (
+              <ConfirmAction
+                message="Delete this transcript?"
+                confirmLabel="Delete"
+                danger
+                busy={busy}
+                onConfirm={() => void remove(meeting.id)}
+                onCancel={() => setPendingDelete(null)}
+              />
+            ) : (
+              <>
+                <p className="whitespace-pre-wrap text-sm">{meeting.transcript}</p>
+                <Button variant="quiet" className="mt-2" onClick={() => setPendingDelete(meeting.id)}>
+                  Delete
+                </Button>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

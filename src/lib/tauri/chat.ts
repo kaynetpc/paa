@@ -36,8 +36,12 @@ export function listMessages(
   return invoke<Page<ChatMessage>>("message_list", { conversationId, cursor, limit: null });
 }
 
-export function chatSend(conversationId: string, text: string): Promise<ChatAccepted> {
-  return invoke<ChatAccepted>("chat_send", { conversationId, text });
+export function chatSend(
+  conversationId: string,
+  text: string,
+  captureScreen = false,
+): Promise<ChatAccepted> {
+  return invoke<ChatAccepted>("chat_send", { conversationId, text, captureScreen });
 }
 
 export function chatCancel(conversationId: string): Promise<void> {

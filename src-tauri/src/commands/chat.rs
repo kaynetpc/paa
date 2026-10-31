@@ -156,6 +156,7 @@ struct DraftReadyEvent<'a> {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn chat_send(
     app: AppHandle,
     gate: State<'_, DbGate>,
@@ -164,21 +165,24 @@ pub fn chat_send(
     runs: State<'_, ChatRuns>,
     conversation_id: String,
     text: String,
+    capture_screen: Option<bool>,
 ) -> Result<chat::ChatAccepted, AppError> {
     let db = gate.wait()?;
     let conversation = db.get_conversation(&conversation_id)?;
     let provider = registry.shared(&conversation.provider_id)?;
-    chat::send(
-        ChatContext {
-            db,
-            secrets: secrets.shared(),
-            provider,
-            runs: (*runs).clone(),
-            events: Arc::new(TauriChatEvents { app }),
-        },
-        &conversation_id,
-        &text,
-    )
+    let confirmed = capture_screen.unwrap_or(false);
+    let context = ChatContext {
+        db,
+        secrets: secrets.shared(),
+        provider,
+        runs: (*runs).clone(),
+        events: Arc::new(TauriChatEvents { app }),
+    };
+    if crate::screen::include_capture(crate::screen::wants_screen(&text), confirmed) {
+        chat::send_with_screen(context, &conversation_id, &text, Some(crate::screen::capture_once()?))
+    } else {
+        chat::send(context, &conversation_id, &text)
+    }
 }
 
 #[tauri::command]

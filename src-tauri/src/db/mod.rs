@@ -1,4 +1,5 @@
 mod conversations;
+mod meetings;
 mod messages;
 mod migrations;
 mod profile;
@@ -18,6 +19,7 @@ use crate::error::AppError;
 
 pub(crate) use conversations::DEFAULT_TITLE;
 pub use conversations::{Conversation, ModelChange};
+pub use meetings::Meeting;
 pub use messages::Message;
 pub use profile::{Profile, ProfileNote};
 pub use projects::{Project, ProjectPreview};

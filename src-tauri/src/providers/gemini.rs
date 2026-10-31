@@ -234,7 +234,8 @@ fn outbound_body(request: &ChatRequest) -> Result<Vec<u8>, AppError> {
             }],
         });
     }
-    serde_json::to_vec(&Body { contents }).map_err(|_| AppError::Unexpected)
+    let bytes = serde_json::to_vec(&Body { contents }).map_err(|_| AppError::Unexpected)?;
+    super::vision::patch(bytes, request.image.as_deref(), super::vision::attach_gemini)
 }
 
 async fn cancel_signal(cancel: &CancelToken) {
@@ -450,6 +451,7 @@ data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"lo\"}]}}],\"usageMet
                 &ChatRequest {
                     model: "bad/model".to_string(),
                     messages: vec![],
+                    image: None,
                 },
                 &mut Collect::default(),
                 &CancelToken::new(),
@@ -471,6 +473,7 @@ data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"lo\"}]}}],\"usageMet
                     content: "Hello".to_string(),
                 },
             ],
+            image: None,
         }
     }
 

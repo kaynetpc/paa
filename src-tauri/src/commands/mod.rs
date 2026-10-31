@@ -2,6 +2,7 @@ mod app;
 mod chat;
 mod draft;
 mod conversations;
+mod meetings;
 mod ops;
 mod profile;
 mod projects;
@@ -45,6 +46,9 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         conversations::message_list,
         chat::chat_send,
         chat::chat_cancel,
+        meetings::meeting_list,
+        meetings::meeting_delete,
+        meetings::meeting_finish,
         draft::draft_choose_path,
         draft::draft_save,
         draft::draft_send,

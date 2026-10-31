@@ -8,6 +8,7 @@ const ERROR_TEXT: Record<string, string> = {
   PROJECT_UNAVAILABLE: "The project folder is not available.",
   SPEECH_UNSUPPORTED: "This provider cannot transcribe speech.",
   WAKE_UNAVAILABLE: "Wake listening is not available on this computer.",
+  SCREEN_UNAVAILABLE: "The screen could not be captured.",
   BUSY: "A response is already being generated.",
   DATABASE: "The local database request failed.",
   INTERRUPTED: "The response was interrupted.",

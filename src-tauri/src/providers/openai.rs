@@ -307,7 +307,7 @@ fn outbound_body(request: &ChatRequest) -> Result<Vec<u8>, AppError> {
     struct UsageFlag {
         include_usage: bool,
     }
-    serde_json::to_vec(&Body {
+    let bytes = serde_json::to_vec(&Body {
         model: &request.model,
         messages: &request.messages,
         stream: true,
@@ -315,7 +315,8 @@ fn outbound_body(request: &ChatRequest) -> Result<Vec<u8>, AppError> {
             include_usage: true,
         },
     })
-    .map_err(|_| AppError::Unexpected)
+    .map_err(|_| AppError::Unexpected)?;
+    super::vision::patch(bytes, request.image.as_deref(), super::vision::attach_openai)
 }
 
 async fn cancel_signal(cancel: &CancelToken) {
@@ -608,6 +609,7 @@ data: [DONE]\n\n";
                 role: "user".to_string(),
                 content: "Hi".to_string(),
             }],
+            image: None,
         }
     }
 

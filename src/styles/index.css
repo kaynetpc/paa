@@ -17,6 +17,8 @@ body {
 }
 
 .paa-shell {
+  min-width: 0;
+  overflow: hidden;
   background: var(--paa-bg-app, var(--paa-background));
   color: var(--paa-text-primary, var(--paa-text));
   font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
@@ -377,6 +379,7 @@ button.paa-chip:focus-visible {
 
 .paa-field {
   width: 100%;
+  min-width: 0;
   border: 1px solid var(--paa-border-default);
   border-radius: 6px;
   background: var(--paa-bg-surface);
@@ -496,9 +499,15 @@ button.paa-chip:disabled {
   color: var(--paa-text-disabled);
 }
 
+.paa-row:hover .paa-row-time,
+.paa-row:focus-within .paa-row-time {
+  opacity: 0;
+}
+
 .paa-row-actions,
 .paa-message-actions {
   opacity: 0;
+  pointer-events: none;
 }
 
 .paa-row:hover .paa-row-actions,
@@ -506,12 +515,18 @@ button.paa-chip:disabled {
 .paa-message:hover .paa-message-actions,
 .paa-message:focus-within .paa-message-actions {
   opacity: 1;
+  pointer-events: auto;
 }
 
 @media (hover: none) {
   .paa-row-actions,
   .paa-message-actions {
     opacity: 1;
+    pointer-events: auto;
+  }
+
+  .paa-row-time {
+    opacity: 0;
   }
 }
 
