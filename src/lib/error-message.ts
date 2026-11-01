@@ -9,6 +9,7 @@ const ERROR_TEXT: Record<string, string> = {
   SPEECH_UNSUPPORTED: "This provider cannot transcribe speech.",
   WAKE_UNAVAILABLE: "Wake listening is not available on this computer.",
   SCREEN_UNAVAILABLE: "The screen could not be captured.",
+  VISION_UNSUPPORTED: "This model cannot see a screenshot. Switch to a model that can.",
   BUSY: "A response is already being generated.",
   DATABASE: "The local database request failed.",
   INTERRUPTED: "The response was interrupted.",
@@ -23,6 +24,7 @@ const ERROR_HEADLINE: Record<string, string> = {
   NETWORK: "Can't reach the provider",
   PROJECT_UNAVAILABLE: "The project folder is not available",
   PROVIDER_UNAVAILABLE: "The provider is having trouble",
+  VISION_UNSUPPORTED: "This model cannot see the screen",
 };
 
 export function messageError(code: string | null): string {
@@ -40,7 +42,7 @@ export function errorHeadline(code: string | null): string {
 }
 
 export function errorOffersRetry(code: string | null): boolean {
-  return code !== "PAYMENT_REQUIRED" && code !== "INVALID_KEY";
+  return code !== "PAYMENT_REQUIRED" && code !== "INVALID_KEY" && code !== "VISION_UNSUPPORTED";
 }
 
 export function errorMessage(error: unknown): string {

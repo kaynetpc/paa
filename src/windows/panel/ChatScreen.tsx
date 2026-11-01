@@ -1309,7 +1309,8 @@ function MessageView({
                     Open provider console
                   </Button>
                 )}
-                {message.errorCode === "PAYMENT_REQUIRED" && (
+                {(message.errorCode === "PAYMENT_REQUIRED" ||
+                  message.errorCode === "VISION_UNSUPPORTED") && (
                   <Button variant="secondary" onClick={onSwitchProvider}>
                     Switch provider
                   </Button>

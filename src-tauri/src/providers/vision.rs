@@ -57,6 +57,45 @@ fn attach_user_content(body: &mut Value, key: &str, png: &[u8], content: impl Fn
     message["content"] = content(text, data);
 }
 
+pub(crate) fn sees_images(provider_id: &str, model: &str) -> bool {
+    let model = model.trim().to_ascii_lowercase();
+    if model.is_empty() {
+        return false;
+    }
+    match provider_id {
+        "groq" => groq_sees(&model),
+        "openai" => openai_sees(&model),
+        "openrouter" => routed_sees(&model),
+        _ => false,
+    }
+}
+
+fn groq_sees(model: &str) -> bool {
+    model.contains("llama-4-scout") || model.contains("llama-4-maverick")
+}
+
+fn openai_sees(model: &str) -> bool {
+    const MARKERS: &[&str] = &["gpt-4o", "gpt-4.1", "gpt-4-turbo", "gpt-5", "o3", "o4"];
+    !model.contains("gpt-oss") && MARKERS.iter().any(|marker| model.contains(marker))
+}
+
+fn routed_sees(model: &str) -> bool {
+    const MARKERS: &[&str] = &[
+        "claude",
+        "gemini",
+        "gpt-4o",
+        "gpt-4.1",
+        "gpt-4-turbo",
+        "gpt-5",
+        "llama-4-scout",
+        "llama-4-maverick",
+        "pixtral",
+        "qwen-vl",
+        "gemma-3",
+    ];
+    !model.contains("gpt-oss") && MARKERS.iter().any(|marker| model.contains(marker))
+}
+
 pub(crate) fn patch(bytes: Vec<u8>, png: Option<&[u8]>, attach: fn(&mut Value, &[u8])) -> Result<Vec<u8>, crate::error::AppError> {
     let Some(png) = png.filter(|bytes| !bytes.is_empty()) else {
         return Ok(bytes);
@@ -68,7 +107,7 @@ pub(crate) fn patch(bytes: Vec<u8>, png: Option<&[u8]>, attach: fn(&mut Value, &
 
 #[cfg(test)]
 mod tests {
-    use super::{attach_claude, attach_openai};
+    use super::{attach_claude, attach_openai, sees_images};
     use serde_json::json;
 
     #[test]
@@ -86,5 +125,15 @@ mod tests {
         attach_claude(&mut claude, marker);
         assert!(claude.to_string().contains("media_type"));
         assert!(claude.to_string().contains(&encoded));
+    }
+
+    #[test]
+    fn a_text_model_cannot_see_a_screenshot() {
+        assert!(!sees_images("groq", "openai/gpt-oss-120b"));
+        assert!(!sees_images("openai", "gpt-oss-120b"));
+        assert!(sees_images("groq", "meta-llama/llama-4-scout-17b-16e-instruct"));
+        assert!(sees_images("openai", "gpt-4o"));
+        assert!(sees_images("openrouter", "anthropic/claude-sonnet-4-5"));
+        assert!(!sees_images("openrouter", "openai/gpt-oss-120b"));
     }
 }

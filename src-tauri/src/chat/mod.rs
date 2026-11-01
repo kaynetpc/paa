@@ -267,6 +267,9 @@ fn stream_turn(job: &Job, sink: &mut EmittingSink) -> Result<Usage, AppError> {
         ),
         image: job.image.clone(),
     };
+    if request.image.is_some() && !job.provider.can_see(&job.model) {
+        return Err(AppError::VisionUnsupported);
+    }
     job.provider.stream_chat(&key, &request, sink, &job.cancel)
 }
 
@@ -447,6 +450,10 @@ mod tests {
 
         fn list_models(&self, _key: &str) -> Result<Vec<ModelInfo>, AppError> {
             Ok(Vec::new())
+        }
+
+        fn can_see(&self, model: &str) -> bool {
+            !model.to_ascii_lowercase().contains("gpt-oss")
         }
 
         fn stream_chat(
@@ -853,6 +860,37 @@ mod tests {
         let _ = wait_until_settled(temp.db(), &chat.id, &accepted.assistant_message_id);
         let seen = again.seen.lock().unwrap().clone();
         assert!(seen.iter().all(|turn| turn.role != "image" && !turn.content.contains("SCREEN-ONCE")));
+    }
+
+    #[test]
+    fn a_text_model_does_not_receive_the_screenshot() {
+        let temp = TempDb::open();
+        let chat = temp
+            .db()
+            .insert_conversation(
+                "openai",
+                None,
+                "openai/gpt-oss-120b",
+                "2026-01-01T00:00:00.000Z",
+                "2026-01-01T00:00:00.000Z",
+            )
+            .unwrap();
+        let script = std::sync::Arc::new(Script {
+            seen: std::sync::Mutex::new(Vec::new()),
+            mode: Mode::Words(vec!["Should not run.".to_string()]),
+            started: AtomicBool::new(false),
+        });
+        let accepted = send_with_screen(
+            context(&temp, script.clone(), std::sync::Arc::new(Log::default())),
+            &chat.id,
+            "What is on my screen?",
+            Some(b"SCREEN-ONCE".to_vec()),
+        )
+        .unwrap();
+        let assistant = wait_until_settled(temp.db(), &chat.id, &accepted.assistant_message_id);
+        assert_eq!(assistant.error_code.as_deref(), Some("VISION_UNSUPPORTED"));
+        assert!(!script.started.load(Ordering::SeqCst));
+        assert!(script.seen.lock().unwrap().is_empty());
     }
 
     #[test]

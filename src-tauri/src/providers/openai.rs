@@ -204,6 +204,10 @@ impl AiProvider for OpenAiProvider {
         self.id == "openai" || self.id == "groq"
     }
 
+    fn can_see(&self, model: &str) -> bool {
+        super::vision::sees_images(self.id, model)
+    }
+
     fn transcribe(
         &self,
         key: &str,

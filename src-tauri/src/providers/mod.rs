@@ -82,6 +82,10 @@ pub trait AiProvider: Send + Sync {
         false
     }
 
+    fn can_see(&self, _model: &str) -> bool {
+        true
+    }
+
     fn transcribe(
         &self,
         _key: &str,
