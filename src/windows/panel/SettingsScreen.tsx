@@ -3,7 +3,7 @@ import { errorMessage, messageError } from "../../lib/error-message";
 import { subscribeMeeting, startMeetingRecording, finishMeetingRecording } from "../../lib/meeting-session";
 import { meetingPreview, type MeetingPhase } from "../../lib/meeting";
 import { exactTime, relativeTime } from "../../lib/relative-time";
-import { deleteMeeting, listMeetings, type Meeting } from "../../lib/tauri/meetings";
+import { deleteMeeting, listMeetings, summarizeMeeting, type Meeting } from "../../lib/tauri/meetings";
 import { applyAppearance } from "../../lib/appearance";
 import { diagnosticsInfo, storageInfo } from "../../lib/tauri/ops";
 import {
@@ -283,6 +283,21 @@ function MeetingSection({ providerId }: { providerId: string }) {
     }
   }
 
+  async function summarize(id: string) {
+    setError("");
+    setBusy(true);
+    try {
+      const updated = await summarizeMeeting(id);
+      setMeetings((current) =>
+        current.map((m) => (m.id === updated.id ? updated : m)),
+      );
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="paa-card flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
@@ -345,18 +360,33 @@ function MeetingSection({ providerId }: { providerId: string }) {
                       <IconTrash />
                     </IconButton>
                   </div>
+                  {meeting.summary && (
+                    <div className="mt-1.5 rounded-md bg-neutral-50 px-2.5 py-2 text-sm whitespace-pre-wrap">
+                      {meeting.summary}
+                    </div>
+                  )}
                   <p className={open ? "mt-1 whitespace-pre-wrap text-sm" : "mt-1 truncate text-sm"}>
                     {open ? meeting.transcript : preview.text}
                   </p>
-                  {preview.truncated && (
-                    <Button
-                      variant="quiet"
-                      className="mt-1"
-                      onClick={() => setOpenId(open ? null : meeting.id)}
-                    >
-                      {open ? "Hide" : "Show"}
-                    </Button>
-                  )}
+                  <div className="mt-1 flex items-center gap-2">
+                    {preview.truncated && (
+                      <Button
+                        variant="quiet"
+                        onClick={() => setOpenId(open ? null : meeting.id)}
+                      >
+                        {open ? "Hide" : "Show"}
+                      </Button>
+                    )}
+                    {!meeting.summary && (
+                      <Button
+                        variant="quiet"
+                        disabled={busy}
+                        onClick={() => void summarize(meeting.id)}
+                      >
+                        {busy ? "Summarizing…" : "Summarize"}
+                      </Button>
+                    )}
+                  </div>
                 </>
               )}
             </li>

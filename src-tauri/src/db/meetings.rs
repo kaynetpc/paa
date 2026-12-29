@@ -11,6 +11,7 @@ const TRANSCRIPT_LIMIT: usize = 100_000;
 pub struct Meeting {
     pub id: String,
     pub transcript: String,
+    pub summary: Option<String>,
     pub status: String,
     pub created_at: String,
 }
@@ -25,6 +26,7 @@ impl Database {
         let meeting = Meeting {
             id: new_id(),
             transcript,
+            summary: None,
             status: "complete".to_string(),
             created_at: now(),
         };
@@ -41,6 +43,7 @@ impl Database {
         let meeting = Meeting {
             id: new_id(),
             transcript: String::new(),
+            summary: None,
             status: "recording".to_string(),
             created_at: now(),
         };
@@ -101,16 +104,9 @@ impl Database {
         }
         let meeting = conn
             .query_row(
-                "SELECT id, transcript, status, created_at FROM meetings WHERE id = ?1",
+                "SELECT id, transcript, summary, status, created_at FROM meetings WHERE id = ?1",
                 [id],
-                |row| {
-                    Ok(Meeting {
-                        id: row.get(0)?,
-                        transcript: row.get(1)?,
-                        status: row.get(2)?,
-                        created_at: row.get(3)?,
-                    })
-                },
+                map_meeting,
             )
             .map_err(db_err)?;
         if meeting.transcript.trim().is_empty() {
@@ -125,20 +121,46 @@ impl Database {
         let conn = self.lock()?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, transcript, status, created_at FROM meetings WHERE status = 'complete' ORDER BY created_at DESC LIMIT 50",
+                "SELECT id, transcript, summary, status, created_at FROM meetings WHERE status = 'complete' ORDER BY created_at DESC LIMIT 50",
             )
             .map_err(db_err)?;
         let rows = stmt
-            .query_map([], |row| {
-                Ok(Meeting {
-                    id: row.get(0)?,
-                    transcript: row.get(1)?,
-                    status: row.get(2)?,
-                    created_at: row.get(3)?,
-                })
-            })
+            .query_map([], map_meeting)
             .map_err(db_err)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(db_err)
+    }
+
+    pub fn get_meeting(&self, id: &str) -> Result<Meeting, AppError> {
+        let id = id.trim();
+        if id.is_empty() || id.len() > 80 {
+            return Err(AppError::InvalidConfig);
+        }
+        let conn = self.lock()?;
+        conn.query_row(
+            "SELECT id, transcript, summary, status, created_at FROM meetings WHERE id = ?1",
+            [id],
+            map_meeting,
+        )
+        .map_err(db_err)
+    }
+
+    pub fn set_meeting_summary(&self, id: &str, summary: &str) -> Result<Meeting, AppError> {
+        let id = id.trim();
+        if id.is_empty() || id.len() > 80 {
+            return Err(AppError::InvalidConfig);
+        }
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE meetings SET summary = ?1 WHERE id = ?2 AND status = 'complete'",
+            rusqlite::params![summary, id],
+        )
+        .map_err(db_err)?;
+        conn.query_row(
+            "SELECT id, transcript, summary, status, created_at FROM meetings WHERE id = ?1",
+            [id],
+            map_meeting,
+        )
+        .map_err(db_err)
     }
 
     pub fn delete_meeting(&self, id: &str) -> Result<(), AppError> {
@@ -156,6 +178,16 @@ impl Database {
             Ok(())
         }
     }
+}
+
+fn map_meeting(row: &rusqlite::Row<'_>) -> rusqlite::Result<Meeting> {
+    Ok(Meeting {
+        id: row.get(0)?,
+        transcript: row.get(1)?,
+        summary: row.get(2)?,
+        status: row.get(3)?,
+        created_at: row.get(4)?,
+    })
 }
 
 #[cfg(test)]

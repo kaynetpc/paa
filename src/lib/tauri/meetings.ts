@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 export type Meeting = {
   id: string;
   transcript: string;
+  summary: string | null;
   status: string;
   createdAt: string;
 };
@@ -29,4 +30,8 @@ export function finishMeetingRecord(id: string): Promise<Meeting> {
 
 export function finishMeeting(audioBase64: string, mime: string): Promise<Meeting> {
   return invoke<Meeting>("meeting_finish", { audioBase64, mime });
+}
+
+export function summarizeMeeting(id: string): Promise<Meeting> {
+  return invoke<Meeting>("meeting_summarize", { id });
 }

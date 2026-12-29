@@ -52,6 +52,7 @@ pub fn handler() -> impl Fn(Invoke) -> bool + Send + Sync + 'static {
         meetings::meeting_append,
         meetings::meeting_finish_recording,
         meetings::meeting_finish,
+        meetings::meeting_summarize,
         draft::draft_choose_path,
         draft::draft_save,
         draft::draft_send,

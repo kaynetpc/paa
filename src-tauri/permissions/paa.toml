@@ -41,6 +41,7 @@ permissions = [
   "allow-meeting-append",
   "allow-meeting-finish-recording",
   "allow-meeting-finish",
+  "allow-meeting-summarize",
   "allow-draft-choose-path",
   "allow-draft-save",
   "allow-draft-send",

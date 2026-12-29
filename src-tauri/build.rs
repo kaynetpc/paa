@@ -36,6 +36,7 @@ fn main() {
             "meeting_append",
             "meeting_finish_recording",
             "meeting_finish",
+            "meeting_summarize",
             "draft_choose_path",
             "draft_save",
             "draft_send",

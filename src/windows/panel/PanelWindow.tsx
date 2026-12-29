@@ -30,7 +30,7 @@ import { EmptyState } from "../../ui/EmptyState";
 import { Field } from "../../ui/Field";
 import { IconButton } from "../../ui/IconButton";
 import { Menu } from "../../ui/Menu";
-import { listMeetings, deleteMeeting, type Meeting } from "../../lib/tauri/meetings";
+import { listMeetings, deleteMeeting, summarizeMeeting, type Meeting } from "../../lib/tauri/meetings";
 import { meetingPreview } from "../../lib/meeting";
 import { IconBack, IconMic, IconProfile, IconSettings, IconTrash, Mark } from "../icons";
 import { ChatScreen } from "./ChatScreen";
@@ -629,6 +629,7 @@ function RecentMeetings() {
   const [expanded, setExpanded] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  const [summarizing, setSummarizing] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -654,6 +655,20 @@ function RecentMeetings() {
       setPendingDelete(null);
     } catch {
       // best effort
+    }
+  }
+
+  async function summarize(id: string) {
+    setSummarizing(id);
+    try {
+      const updated = await summarizeMeeting(id);
+      setMeetings((current) =>
+        current.map((m) => (m.id === updated.id ? updated : m)),
+      );
+    } catch {
+      // best effort
+    } finally {
+      setSummarizing(null);
     }
   }
 
@@ -704,18 +719,35 @@ function RecentMeetings() {
                       <IconTrash />
                     </IconButton>
                   </div>
+                  {meeting.summary && (
+                    <div className="mt-1.5 rounded-md bg-neutral-50 px-2.5 py-2 text-xs whitespace-pre-wrap">
+                      {meeting.summary}
+                    </div>
+                  )}
                   <p className={open ? "mt-1 whitespace-pre-wrap text-sm" : "mt-1 truncate text-sm"}>
                     {open ? meeting.transcript : preview.text}
                   </p>
-                  {preview.truncated && (
-                    <button
-                      type="button"
-                      className="paa-meta mt-1 text-xs hover:underline"
-                      onClick={() => setOpenId(open ? null : meeting.id)}
-                    >
-                      {open ? "Collapse" : "Expand"}
-                    </button>
-                  )}
+                  <div className="mt-1 flex items-center gap-1">
+                    {preview.truncated && (
+                      <button
+                        type="button"
+                        className="paa-meta text-xs hover:underline"
+                        onClick={() => setOpenId(open ? null : meeting.id)}
+                      >
+                        {open ? "Collapse" : "Expand"}
+                      </button>
+                    )}
+                    {!meeting.summary && (
+                      <button
+                        type="button"
+                        className="paa-meta text-xs hover:underline"
+                        disabled={summarizing !== null}
+                        onClick={() => void summarize(meeting.id)}
+                      >
+                        {summarizing === meeting.id ? "Summarizing…" : "Summarize"}
+                      </button>
+                    )}
+                  </div>
                 </>
               )}
             </li>

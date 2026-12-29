@@ -356,7 +356,7 @@ mod tests {
         let info = temp.db().storage_info(&temp.path()).unwrap();
         assert_eq!(info.conversation_count, 1);
         assert!(info.bytes > 0);
-        assert_eq!(temp.db().migration_version().unwrap(), 7);
+        assert_eq!(temp.db().migration_version().unwrap(), 8);
         let json = serde_json::to_string(&info).unwrap();
         assert!(!json.contains("secret-body-not-in-storage"));
         assert!(json.contains("paa.sqlite"));
