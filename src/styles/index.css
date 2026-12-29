@@ -499,6 +499,15 @@ button.paa-chip:disabled {
   color: var(--paa-text-disabled);
 }
 
+.paa-icon-btn.paa-screen-active {
+  background: #dc2626;
+  color: #fff;
+}
+
+.paa-icon-btn.paa-screen-active:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
 .paa-row:hover .paa-row-time,
 .paa-row:focus-within .paa-row-time {
   opacity: 0;

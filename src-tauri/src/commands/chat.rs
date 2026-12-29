@@ -166,11 +166,14 @@ pub fn chat_send(
     conversation_id: String,
     text: String,
     capture_screen: Option<bool>,
+    screen_sharing: Option<bool>,
+    screen_image: Option<String>,
 ) -> Result<chat::ChatAccepted, AppError> {
     let db = gate.wait()?;
     let conversation = db.get_conversation(&conversation_id)?;
     let provider = registry.shared(&conversation.provider_id)?;
     let confirmed = capture_screen.unwrap_or(false);
+    let sharing = screen_sharing.unwrap_or(false);
     let context = ChatContext {
         db,
         secrets: secrets.shared(),
@@ -178,8 +181,27 @@ pub fn chat_send(
         runs: (*runs).clone(),
         events: Arc::new(TauriChatEvents { app }),
     };
-    if crate::screen::include_capture(crate::screen::wants_screen(&text), confirmed) {
-        chat::send_with_screen(context, &conversation_id, &text, Some(crate::screen::capture_once()?))
+    if sharing {
+        let (image, b64_for_storage) = match screen_image {
+            Some(ref b64) => {
+                let bytes = base64::Engine::decode(
+                    &base64::engine::general_purpose::STANDARD,
+                    b64.trim(),
+                )
+                .map_err(|_| AppError::ScreenUnavailable)?;
+                (bytes, Some(b64.clone()))
+            }
+            None => {
+                let bytes = crate::screen::capture_once()?;
+                let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &bytes);
+                (bytes, Some(encoded))
+            }
+        };
+        chat::send_with_screen(context, &conversation_id, &text, Some(image), b64_for_storage, true)
+    } else if crate::screen::include_capture(crate::screen::wants_screen(&text), confirmed) {
+        let bytes = crate::screen::capture_once()?;
+        let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &bytes);
+        chat::send_with_screen(context, &conversation_id, &text, Some(bytes), Some(encoded), false)
     } else {
         chat::send(context, &conversation_id, &text)
     }

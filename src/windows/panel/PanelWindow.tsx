@@ -4,6 +4,12 @@ import { applyAppearance } from "../../lib/appearance";
 import { errorMessage } from "../../lib/error-message";
 import { recordingLabel, type MeetingPhase } from "../../lib/meeting";
 import { finishMeetingRecording, subscribeMeeting } from "../../lib/meeting-session";
+import {
+  screenSharingLabel,
+  stopScreenSharing,
+  subscribeScreenSharing,
+  type ScreenSharingPhase,
+} from "../../lib/screen-session";
 import { listeningLabel, type WakeStatus } from "../../lib/wake";
 import {
   createConversation,
@@ -24,7 +30,9 @@ import { EmptyState } from "../../ui/EmptyState";
 import { Field } from "../../ui/Field";
 import { IconButton } from "../../ui/IconButton";
 import { Menu } from "../../ui/Menu";
-import { IconBack, IconProfile, IconSettings, IconTrash, Mark } from "../icons";
+import { listMeetings, deleteMeeting, type Meeting } from "../../lib/tauri/meetings";
+import { meetingPreview } from "../../lib/meeting";
+import { IconBack, IconMic, IconProfile, IconSettings, IconTrash, Mark } from "../icons";
 import { ChatScreen } from "./ChatScreen";
 import { ConfirmAction } from "./ConfirmAction";
 import { SettingsScreen } from "./SettingsScreen";
@@ -50,6 +58,7 @@ export function PanelWindow() {
   const [wakeError, setWakeError] = useState("");
   const [meetingPhase, setMeetingPhase] = useState<MeetingPhase>("off");
   const [meetingError, setMeetingError] = useState("");
+  const [screenPhase, setScreenPhase] = useState<ScreenSharingPhase>("off");
   const [wakeToken, setWakeToken] = useState(0);
   const [profileReturn, setProfileReturn] = useState<"home" | "settings">("home");
   const [themeColors, setThemeColors] = useState<StoredTheme>(defaultStoredTheme);
@@ -66,6 +75,7 @@ export function PanelWindow() {
   }, [confirmQuit]);
 
   useEffect(() => subscribeMeeting(setMeetingPhase), []);
+  useEffect(() => subscribeScreenSharing(setScreenPhase), []);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -252,6 +262,7 @@ export function PanelWindow() {
   const showBack = view === "settings" || view === "profile" || (view === "home" && chat !== null);
   const wakeLabel = listeningLabel(wake.phase, wake.phrase);
   const meetingLabel = recordingLabel(meetingPhase);
+  const screenLabel = screenSharingLabel(screenPhase);
 
   async function stopMeeting() {
     setMeetingError("");
@@ -339,6 +350,15 @@ export function PanelWindow() {
       )}
       {meetingError && (
         <p className="border-b border-neutral-200 px-3 py-1.5 text-sm text-neutral-500">{meetingError}</p>
+      )}
+      {screenLabel && (
+        <div className="flex min-w-0 items-center gap-2 border-b border-neutral-200 px-3 py-1.5">
+          <span className="paa-dot paa-live" aria-hidden="true" />
+          <p className="paa-meta min-w-0 flex-1 truncate">{screenLabel}</p>
+          <Button variant="secondary" onClick={stopScreenSharing}>
+            Stop
+          </Button>
+        </div>
       )}
       {confirmQuit && (
         <div className="border-b border-neutral-200 px-3 py-2">
@@ -514,6 +534,7 @@ function ConversationList({
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-2 pb-3">
+        {!needle && <RecentMeetings />}
         {status === "loading" && <p className="px-2 text-sm text-neutral-500">Loading conversations…</p>}
         {status === "error" && (
           <p className="px-2 text-sm text-neutral-500">Conversations are unavailable.</p>
@@ -600,6 +621,108 @@ function ConversationList({
         )}
       </div>
     </div>
+  );
+}
+
+function RecentMeetings() {
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [expanded, setExpanded] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    listMeetings().then(setMeetings).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  if (meetings.length === 0) {
+    return null;
+  }
+
+  const shown = expanded ? meetings : meetings.slice(0, 3);
+
+  async function remove(id: string) {
+    try {
+      await deleteMeeting(id);
+      setMeetings((current) => current.filter((m) => m.id !== id));
+      if (openId === id) setOpenId(null);
+      setPendingDelete(null);
+    } catch {
+      // best effort
+    }
+  }
+
+  return (
+    <section className="mb-3 px-1">
+      <div className="flex items-center gap-2 px-1 pb-1.5">
+        <IconMic />
+        <p className="paa-kicker flex-1">Meetings</p>
+        {meetings.length > 3 && (
+          <button
+            type="button"
+            className="paa-meta text-xs hover:underline"
+            onClick={() => setExpanded((v) => !v)}
+          >
+            {expanded ? "Show less" : `All ${meetings.length}`}
+          </button>
+        )}
+      </div>
+      <ul className="flex flex-col gap-1">
+        {shown.map((meeting) => {
+          const preview = meetingPreview(meeting.transcript);
+          const open = openId === meeting.id;
+          return (
+            <li key={meeting.id} className="paa-row relative rounded-lg border border-neutral-200 px-3 py-2">
+              {pendingDelete === meeting.id ? (
+                <ConfirmAction
+                  message="Delete this transcript?"
+                  confirmLabel="Delete"
+                  danger
+                  onConfirm={() => void remove(meeting.id)}
+                  onCancel={() => setPendingDelete(null)}
+                />
+              ) : (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <time
+                      className="paa-meta text-xs"
+                      dateTime={meeting.createdAt}
+                      title={exactTime(meeting.createdAt)}
+                    >
+                      {relativeTime(meeting.createdAt, now)}
+                    </time>
+                    <IconButton
+                      label="Delete transcript"
+                      variant="danger"
+                      onClick={() => setPendingDelete(meeting.id)}
+                    >
+                      <IconTrash />
+                    </IconButton>
+                  </div>
+                  <p className={open ? "mt-1 whitespace-pre-wrap text-sm" : "mt-1 truncate text-sm"}>
+                    {open ? meeting.transcript : preview.text}
+                  </p>
+                  {preview.truncated && (
+                    <button
+                      type="button"
+                      className="paa-meta mt-1 text-xs hover:underline"
+                      onClick={() => setOpenId(open ? null : meeting.id)}
+                    >
+                      {open ? "Collapse" : "Expand"}
+                    </button>
+                  )}
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 

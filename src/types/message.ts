@@ -7,6 +7,7 @@ export type ChatMessage = {
   errorCode: string | null;
   promptTokens: number | null;
   completionTokens: number | null;
+  image: string | null;
   createdAt: string;
   updatedAt: string;
 };

@@ -10,6 +10,14 @@ import {
   utteranceToSend,
 } from "../../lib/speech";
 import { wantsScreen } from "../../lib/screen";
+import {
+  captureFrame,
+  isScreenSharing,
+  startScreenSharing,
+  stopScreenSharing,
+  subscribeScreenSharing,
+  type ScreenSharingPhase,
+} from "../../lib/screen-session";
 import { clockMs, nextCapture, rootMeanSquare, startCapture } from "../../lib/wake";
 import { wakeResume, wakeSuspend } from "../../lib/tauri/wake";
 import {
@@ -42,7 +50,7 @@ import { Field } from "../../ui/Field";
 import { IconButton } from "../../ui/IconButton";
 import { Listbox } from "../../ui/Listbox";
 import { Switch } from "../../ui/Switch";
-import { IconLock, IconMic, IconPause, IconPencil, IconPlay, IconSend, IconStop } from "../icons";
+import { IconLock, IconMic, IconPause, IconPencil, IconPlay, IconScreen, IconSend, IconStop } from "../icons";
 import { field, hint } from "./controls";
 import { ProjectControl } from "./ProjectControl";
 import { MarkdownView } from "./MarkdownView";
@@ -124,6 +132,7 @@ export function ChatScreen({
   const [draftConfirm, setDraftConfirm] = useState<"save" | "send" | null>(null);
   const [draftNotice, setDraftNotice] = useState("");
   const [screenAsk, setScreenAsk] = useState<string | null>(null);
+  const [screenPhase, setScreenPhase] = useState<ScreenSharingPhase>("off");
   const [profileBusy, setProfileBusy] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(conversation.title);
@@ -147,6 +156,8 @@ export function ChatScreen({
   const [paused, setPaused] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [screenNotice, setScreenNotice] = useState<string | null>(null);
+  const prevScreenPhase = useRef<ScreenSharingPhase>("off");
 
   useEffect(() => {
     onStreaming?.(streaming);
@@ -155,6 +166,17 @@ export function ChatScreen({
   useEffect(() => {
     return () => onStreaming?.(false);
   }, [onStreaming]);
+
+  useEffect(() => {
+    return subscribeScreenSharing((next) => {
+      if (prevScreenPhase.current === "sharing" && next === "off") {
+        setScreenNotice("Screen sharing stopped");
+        window.setTimeout(() => setScreenNotice(null), 3000);
+      }
+      prevScreenPhase.current = next;
+      setScreenPhase(next);
+    });
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -331,7 +353,8 @@ export function ChatScreen({
     if (!body || streaming || pending) {
       return;
     }
-    if (wantsScreen(body) && !captureScreen) {
+    const sharing = isScreenSharing();
+    if (!sharing && wantsScreen(body) && !captureScreen) {
       setScreenAsk(body);
       if (clearDraft) {
         setDraft("");
@@ -341,14 +364,15 @@ export function ChatScreen({
     setPending(true);
     setError("");
     try {
-      const accepted = await chatSend(conversation.id, body, captureScreen);
+      const frame = sharing ? captureFrame() : null;
+      const accepted = await chatSend(conversation.id, body, captureScreen, sharing, frame);
       const stamp = new Date().toISOString();
       if (clearDraft) {
         setDraft("");
       }
       const assistantStamp = laterStamp(stamp);
       setMessages((current) =>
-        mergeTurn(current, conversation.id, body, accepted, stamp, assistantStamp),
+        mergeTurn(current, conversation.id, body, accepted, stamp, assistantStamp, frame),
       );
       const next = await getConversation(conversation.id);
       onTitle(next.title);
@@ -1209,6 +1233,20 @@ export function ChatScreen({
             ) : (
               <>
                 <IconButton
+                  label={screenPhase === "sharing" ? "Stop sharing screen" : "Share screen"}
+                  className={screenPhase === "sharing" ? "paa-talk paa-screen-active" : "paa-talk"}
+                  disabled={pending}
+                  onClick={() => {
+                    if (screenPhase === "sharing") {
+                      stopScreenSharing();
+                    } else {
+                      void startScreenSharing().catch(() => undefined);
+                    }
+                  }}
+                >
+                  <IconScreen />
+                </IconButton>
+                <IconButton
                   label="Talk"
                   className="paa-talk"
                   disabled={pending || !hasKey}
@@ -1227,15 +1265,19 @@ export function ChatScreen({
       </form>
       <p className="paa-meta mx-auto flex w-full max-w-[720px] flex-wrap items-center gap-x-2 gap-y-1 px-4 pb-3">
         <span>
-          {listening
-            ? paused
-              ? "Paused. Resume continues this clip. Cancel drops it. Send transcribes it."
-              : "Listening. Pause holds this clip. Cancel drops it. Send transcribes it."
-            : transcribing
-              ? "Transcribing…"
-              : speaking
-                ? "Speaking. Stop silences PAA."
-                : "Enter to send. Shift+Enter for a new line."}
+          {screenNotice
+            ? screenNotice
+            : listening
+              ? paused
+                ? "Paused. Resume continues this clip. Cancel drops it. Send transcribes it."
+                : "Listening. Pause holds this clip. Cancel drops it. Send transcribes it."
+              : transcribing
+                ? "Transcribing…"
+                : speaking
+                  ? "Speaking. Stop silences PAA."
+                  : screenPhase === "sharing"
+                    ? "Sharing screen — a screenshot is sent with each message."
+                    : "Enter to send. Shift+Enter for a new line."}
         </span>
         <span className="inline-flex items-center gap-1" title="Sent when you press Send.">
           <IconLock />
@@ -1243,6 +1285,27 @@ export function ChatScreen({
         </span>
       </p>
     </div>
+  );
+}
+
+function ScreenshotThumb({ base64 }: { base64: string }) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <button
+      type="button"
+      className="mb-2 block w-full cursor-pointer overflow-hidden rounded-lg border border-white/20"
+      onClick={() => setExpanded((v) => !v)}
+      title={expanded ? "Collapse screenshot" : "Expand screenshot"}
+    >
+      <img
+        src={`data:image/png;base64,${base64}`}
+        alt="Screen capture"
+        className={expanded ? "w-full" : "h-24 w-full object-cover object-top"}
+      />
+      <span className="block py-0.5 text-center text-[10px] opacity-60">
+        {expanded ? "Click to collapse" : "Screenshot — click to expand"}
+      </span>
+    </button>
   );
 }
 
@@ -1288,6 +1351,9 @@ function MessageView({
             : "w-full rounded-xl bg-neutral-100 px-3 py-2 text-sm text-neutral-900"
         }
       >
+        {mine && message.image && (
+          <ScreenshotThumb base64={message.image} />
+        )}
         {message.role === "assistant" && shownReply(message.content) ? (
           <MarkdownView source={shownReply(message.content)} />
         ) : (
@@ -1599,6 +1665,7 @@ function mergeTurn(
   accepted: { userMessageId: string; assistantMessageId: string },
   stamp: string,
   assistantStamp: string,
+  image: string | null = null,
 ): ChatMessage[] {
   const user = current.find((message) => message.id === accepted.userMessageId) ?? {
     id: accepted.userMessageId,
@@ -1609,6 +1676,7 @@ function mergeTurn(
     errorCode: null,
     promptTokens: null,
     completionTokens: null,
+    image,
     createdAt: stamp,
     updatedAt: stamp,
   };
@@ -1621,6 +1689,7 @@ function mergeTurn(
     errorCode: null,
     promptTokens: null,
     completionTokens: null,
+    image: null,
     createdAt: assistantStamp,
     updatedAt: assistantStamp,
   };

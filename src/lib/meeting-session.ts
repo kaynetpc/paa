@@ -1,9 +1,10 @@
 import { bytesToBase64, canTranscribe } from "./speech";
 import type { MeetingPhase } from "./meeting";
-import { finishMeeting } from "./tauri/meetings";
+import { appendMeeting, finishMeetingRecord, startMeeting } from "./tauri/meetings";
 import { wakeResume, wakeSuspend } from "./tauri/wake";
 
-const LIMIT_MS = 3 * 60 * 1000;
+const MAX_DURATION_MS = 2 * 60 * 60 * 1000;
+const CHUNK_INTERVAL_MS = 60 * 1000;
 
 type Listener = (phase: MeetingPhase) => void;
 
@@ -12,8 +13,11 @@ const listeners = new Set<Listener>();
 let stream: MediaStream | null = null;
 let recorder: MediaRecorder | null = null;
 let chunks: Blob[] = [];
-let timer = 0;
+let maxTimer = 0;
+let chunkTimer = 0;
 let stopping = false;
+let meetingId: string | null = null;
+let mimeType = "audio/webm";
 
 export function subscribeMeeting(listener: Listener): () => void {
   listeners.add(listener);
@@ -40,10 +44,14 @@ export function startMeetingRecording(providerId: string): Promise<void> {
   return navigator.mediaDevices.getUserMedia({ audio: true }).then(async (next) => {
     await wakeSuspend();
     try {
+      const meeting = await startMeeting();
+      meetingId = meeting.id;
+
       stream = next;
       chunks = [];
       const media = new MediaRecorder(next);
       recorder = media;
+      mimeType = media.mimeType || "audio/webm";
       media.ondataavailable = (event) => {
         if (event.data.size > 0) {
           chunks.push(event.data);
@@ -51,21 +59,46 @@ export function startMeetingRecording(providerId: string): Promise<void> {
       };
       media.start(1000);
       setPhase("recording");
-      timer = window.setTimeout(() => {
+      maxTimer = window.setTimeout(() => {
         void finishMeetingRecording();
-      }, LIMIT_MS);
+      }, MAX_DURATION_MS);
+      chunkTimer = window.setInterval(() => {
+        void transcribeChunk();
+      }, CHUNK_INTERVAL_MS);
     } catch (error) {
       next.getTracks().forEach((track) => track.stop());
       stream = null;
       recorder = null;
+      meetingId = null;
       try {
         await wakeResume();
       } catch {
-        // Recording did not start, so the wake listener can stay as it was.
+        // best effort
       }
       throw error;
     }
   });
+}
+
+async function transcribeChunk(): Promise<void> {
+  if (!recorder || !meetingId || recorder.state === "inactive") {
+    return;
+  }
+  const collected = chunks.splice(0);
+  if (collected.length === 0) {
+    return;
+  }
+  const blob = new Blob(collected, { type: mimeType });
+  if (blob.size === 0) {
+    return;
+  }
+  try {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    await appendMeeting(meetingId, bytesToBase64(bytes), blob.type || "audio/webm");
+  } catch {
+    // Put chunks back if transcription fails so they can be retried
+    chunks.unshift(...collected);
+  }
 }
 
 export async function finishMeetingRecording(): Promise<void> {
@@ -73,7 +106,8 @@ export async function finishMeetingRecording(): Promise<void> {
     return;
   }
   stopping = true;
-  window.clearTimeout(timer);
+  window.clearTimeout(maxTimer);
+  window.clearInterval(chunkTimer);
   const media = recorder;
   const blob = await new Promise<Blob>((resolve) => {
     media.onstop = () => resolve(new Blob(chunks, { type: media.mimeType || "audio/webm" }));
@@ -91,12 +125,17 @@ export async function finishMeetingRecording(): Promise<void> {
   try {
     await wakeResume();
   } catch {
-    // The clip is already closed. Saving the transcript still matters.
+    // best effort
   }
+  const id = meetingId;
+  meetingId = null;
   try {
-    if (blob.size > 0) {
+    if (id && blob.size > 0) {
       const bytes = new Uint8Array(await blob.arrayBuffer());
-      await finishMeeting(bytesToBase64(bytes), blob.type || "audio/webm");
+      await appendMeeting(id, bytesToBase64(bytes), blob.type || "audio/webm");
+    }
+    if (id) {
+      await finishMeetingRecord(id);
     }
   } finally {
     stopping = false;

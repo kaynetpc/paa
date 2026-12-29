@@ -80,7 +80,7 @@ pub struct ChatAccepted {
 }
 
 pub fn send(ctx: ChatContext, conversation_id: &str, text: &str) -> Result<ChatAccepted, AppError> {
-    send_with_screen(ctx, conversation_id, text, None)
+    send_with_screen(ctx, conversation_id, text, None, None, false)
 }
 
 pub fn send_with_screen(
@@ -88,6 +88,8 @@ pub fn send_with_screen(
     conversation_id: &str,
     text: &str,
     image: Option<Vec<u8>>,
+    image_base64: Option<String>,
+    screen_sharing: bool,
 ) -> Result<ChatAccepted, AppError> {
     let text = text.trim();
     if text.is_empty() || text.chars().count() > TEXT_LIMIT {
@@ -121,6 +123,9 @@ pub fn send_with_screen(
             return Err(error);
         }
     };
+    if let Some(ref b64) = image_base64 {
+        let _ = ctx.db.set_message_image(&user.id, b64);
+    }
     if conversation.title == DEFAULT_TITLE {
         let _ = ctx
             .db
@@ -154,6 +159,7 @@ pub fn send_with_screen(
         assistant_id: assistant.id.clone(),
         cancel,
         image: image.filter(|bytes| !bytes.is_empty()),
+        screen_sharing,
     };
     if std::thread::Builder::new()
         .name("paa-chat".to_string())
@@ -198,6 +204,7 @@ struct Job {
     assistant_id: String,
     cancel: CancelToken,
     image: Option<Vec<u8>>,
+    screen_sharing: bool,
 }
 
 struct Slot {
@@ -252,6 +259,9 @@ fn stream_turn(job: &Job, sink: &mut EmittingSink) -> Result<Usage, AppError> {
     } else {
         match crate::draft::draft_kind(&job.user_text) {
             Some(kind) => Some(crate::draft::draft_preface(kind)),
+            None if job.image.is_some() && job.screen_sharing => {
+                Some(crate::screen::SCREEN_SHARING_NOTE.to_string())
+            }
             None if job.image.is_some() => Some(crate::screen::SCREEN_NOTE.to_string()),
             None => None,
         }
@@ -372,7 +382,7 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
 
-    use super::{ChatContext, ChatEvents, ChatRuns, send, send_with_screen};
+    use super::{ChatContext, ChatEvents, ChatRuns, send_with_screen, send};
     use crate::catalog;
     use crate::db::{Database, TempDb};
     use crate::error::AppError;
@@ -835,6 +845,8 @@ mod tests {
             &chat.id,
             "What is on my screen?",
             Some(marker.clone()),
+            None,
+            false,
         )
         .unwrap();
         let _ = wait_until_settled(temp.db(), &chat.id, &accepted.assistant_message_id);
@@ -855,6 +867,8 @@ mod tests {
             &chat.id,
             "What next?",
             None,
+            None,
+            false,
         )
         .unwrap();
         let _ = wait_until_settled(temp.db(), &chat.id, &accepted.assistant_message_id);
@@ -885,6 +899,8 @@ mod tests {
             &chat.id,
             "What is on my screen?",
             Some(b"SCREEN-ONCE".to_vec()),
+            None,
+            false,
         )
         .unwrap();
         let assistant = wait_until_settled(temp.db(), &chat.id, &accepted.assistant_message_id);

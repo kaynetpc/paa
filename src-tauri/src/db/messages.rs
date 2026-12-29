@@ -17,6 +17,7 @@ pub struct Message {
     pub error_code: Option<String>,
     pub prompt_tokens: Option<i64>,
     pub completion_tokens: Option<i64>,
+    pub image: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -47,7 +48,7 @@ impl Database {
         let mut stmt = conn
             .prepare(
                 "SELECT id, conversation_id, role, content, status, error_code,
-                        prompt_tokens, completion_tokens, created_at, updated_at
+                        prompt_tokens, completion_tokens, image, created_at, updated_at
                  FROM messages
                  WHERE conversation_id = ?1
                    AND (?2 IS NULL OR created_at < ?2 OR (created_at = ?2 AND id < ?3))
@@ -147,6 +148,16 @@ impl Database {
         }
     }
 
+    pub fn set_message_image(&self, id: &str, image: &str) -> Result<(), AppError> {
+        let conn = self.lock()?;
+        conn.execute(
+            "UPDATE messages SET image = ?1 WHERE id = ?2",
+            rusqlite::params![image, id],
+        )
+        .map_err(db_err)?;
+        Ok(())
+    }
+
     pub fn complete_messages(&self, conversation_id: &str) -> Result<Vec<Message>, AppError> {
         if conversation_id.trim().is_empty() {
             return Err(AppError::InvalidConfig);
@@ -155,7 +166,7 @@ impl Database {
         let mut stmt = conn
             .prepare(
                 "SELECT id, conversation_id, role, content, status, error_code,
-                        prompt_tokens, completion_tokens, created_at, updated_at
+                        prompt_tokens, completion_tokens, image, created_at, updated_at
                  FROM messages
                  WHERE conversation_id = ?1 AND status = 'complete'
                  ORDER BY created_at ASC, id ASC",
@@ -185,6 +196,7 @@ impl Database {
             error_code: draft.error_code.map(str::to_string),
             prompt_tokens: None,
             completion_tokens: None,
+            image: None,
             created_at: draft.created_at.to_string(),
             updated_at: draft.updated_at.to_string(),
         };
@@ -252,8 +264,9 @@ fn map_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<Message> {
         error_code: row.get(5)?,
         prompt_tokens: row.get(6)?,
         completion_tokens: row.get(7)?,
-        created_at: row.get(8)?,
-        updated_at: row.get(9)?,
+        image: row.get(8)?,
+        created_at: row.get(9)?,
+        updated_at: row.get(10)?,
     })
 }
 

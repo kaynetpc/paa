@@ -18,6 +18,8 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), AppError> {
     apply(conn, 3, include_str!("sql/003_profile.sql"))?;
     apply(conn, 4, include_str!("sql/004_projects.sql"))?;
     apply(conn, 5, include_str!("sql/005_meetings.sql"))?;
+    apply(conn, 6, include_str!("sql/006_meeting_segments.sql"))?;
+    apply(conn, 7, include_str!("sql/007_message_images.sql"))?;
     Ok(())
 }
 
@@ -50,7 +52,7 @@ mod tests {
     #[test]
     fn migration_runs_once() {
         let mut temp = TempDb::open();
-        assert_eq!(count(&temp), 5);
+        assert_eq!(count(&temp), 7);
         let tables = table_names(&temp);
         assert!(tables.contains(&"settings".to_string()));
         assert!(tables.contains(&"providers".to_string()));
@@ -63,7 +65,7 @@ mod tests {
         assert!(tables.contains(&"projects".to_string()));
         assert!(tables.contains(&"meetings".to_string()));
         temp.reopen();
-        assert_eq!(count(&temp), 5);
+        assert_eq!(count(&temp), 7);
     }
 
     fn count(temp: &TempDb) -> i64 {

@@ -40,8 +40,16 @@ export function chatSend(
   conversationId: string,
   text: string,
   captureScreen = false,
+  screenSharing = false,
+  screenImage: string | null = null,
 ): Promise<ChatAccepted> {
-  return invoke<ChatAccepted>("chat_send", { conversationId, text, captureScreen });
+  return invoke<ChatAccepted>("chat_send", {
+    conversationId,
+    text,
+    captureScreen,
+    screenSharing,
+    screenImage,
+  });
 }
 
 export function chatCancel(conversationId: string): Promise<void> {
