@@ -2,6 +2,8 @@
 
 Windows desktop app for a personal AI assistant. Product notes live in `projects/paap`.
 
+Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE). Third-party attributions are in [NOTICE](NOTICE).
+
 The shell is a small always-on-top bubble, a panel that hides instead of closing, a tray menu, and the `Ctrl+Shift+Space` shortcut. Conversations and settings are stored in SQLite at `%APPDATA%\PAA\data\paa.sqlite`. Provider keys stay in the Windows credential store, one account per provider (`paa/provider:openai`, `openrouter`, `groq`, `gemini`, and `anthropic`). The database keeps only the last four characters of a key.
 
 OpenAI, OpenRouter, and Groq use each host's chat-completions API. Gemini uses the native generate-content API. Claude uses the Anthropic Messages API. A new conversation copies the provider and model chosen in Settings. Changing the model inside a conversation affects the next message in that conversation only.
